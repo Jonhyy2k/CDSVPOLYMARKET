@@ -1,0 +1,64 @@
+# Which Polymarket market is about which company. The first entries were written by hand from the market rules and DTCC names on
+# 26 December 2026. run.py adds a market when you confirm it there.
+#
+# confirmed: false means João has not checked the entry yet; the report says so. Run run.py with that market and say yes, or change it here.
+# kind:      filing         pays on a bankruptcy filing (or an announcement of one)
+#            broad default  also pays on missed payments, debt swaps and defaults at subsidiaries
+# cutoff:    US Eastern date in the market's rules, which can differ from Polymarket's end date
+# cik:       checked against the SEC ticker list. Each CDS is on the company named in dtcc_names, which is not always the listed one:
+#            Xerox's CDS is on Xerox Corporation, while the CIK is its parent, Xerox Holdings
+# red6:      six-character code found next to that name in the DTCC files
+# names:     instead of dtcc_names, in entries added by run.py: legal names now and before, matched whole. Codes are then found from the trades
+
+companies:
+  alphabet:  {name: Alphabet, cik: 1652044, us: true, red6: 0C27GT, dtcc_names: ['^ALPHABET\b']}
+  american:  {name: American Airlines Group, cik: 6201, us: true, red6: 025ADX, dtcc_names: ['\bAMERICAN AIRLINES\b']}
+  carvana:   {name: Carvana, cik: 1690820, us: true, red6: 15AEEF, dtcc_names: ['\bCARVANA\b'],
+              # as on its balance sheet: current portion plus short-term revolving facilities
+              debt_tags: {due: [NotesPayableCurrent, LinesOfCreditCurrent], later: [LongTermDebtNoncurrent]}}
+  coreweave: {name: CoreWeave, cik: 1769628, us: true, red6: 239FAV, dtcc_names: ['\bCOREWEAVE\b'],
+              # its balance sheet has used these instead of the standard debt tags since June 2026
+              debt_tags: {due: [RecourseDebtCurrent, NonRecourseDebtCurrent], later: [RecourseDebtNonCurrent, NonRecourseDebtNonCurrent]}}
+  delta:     {name: Delta Air Lines, cik: 27904, us: true, red6: 26BA97, dtcc_names: ['\bDELTA AIR ?LINES\b']}
+  jetblue:   {name: JetBlue Airways, cik: 1158463, us: true, dtcc_names: ['\bJET ?BLUE\b']}       # no senior CDS trades seen
+  meta:      {name: Meta Platforms, cik: 1326801, us: true, red6: UZEAAG, dtcc_names: ['\bMETA PLATFORMS\b', '^META CDS\b']}
+  microsoft: {name: Microsoft, cik: 789019, us: true, red6: 5EDDA9, dtcc_names: ['\bMICROSOFT\b']}
+  nvidia:    {name: NVIDIA, cik: 1045810, us: true, red6: 6D76CM, dtcc_names: ['\bNVIDIA\b']}
+  oracle:    {name: Oracle, cik: 1341439, us: true, red6: 6EC42L, dtcc_names: ['^ORACLE\b']}
+  southwest: {name: Southwest Airlines, cik: 92380, us: true, red6: 8C8BB5, dtcc_names: ['\bSOUTHWEST AIRL']}
+  spacex:    {name: SpaceX, cik: 1181412, us: true, red6: 8CA76V, dtcc_names: ['\bSPACE EXPL(ORATION)? TECH']}
+  united:    {name: United Airlines Holdings, cik: 100517, us: true, red6: 999C5H, dtcc_names: ['\bUNITED AIRLINES\b']}
+  xerox:     {name: Xerox, cik: 1770450, us: true, red6: 9HC533, dtcc_names: ['\bXEROX\b'],
+              # it uses LongTermDebt for the part due later; elsewhere that tag means all debt
+              debt_tags: {due: [DebtCurrent], later: [LongTermDebt]}}
+
+markets:
+  # Airlines, bankruptcy filing by end 2027
+  will-american-airlines-file-for-bankruptcy-by-december-31-2027:  {company: american, kind: filing, cutoff: 2027-12-31, confirmed: true}
+  will-delta-air-lines-file-for-bankruptcy-by-december-31-2027:    {company: delta, kind: filing, cutoff: 2027-12-31, confirmed: true}
+  will-jetblue-file-for-bankruptcy-by-december-31-2027:            {company: jetblue, kind: filing, cutoff: 2027-12-31, confirmed: true}
+  will-southwest-airlines-file-for-bankruptcy-by-december-31-2027: {company: southwest, kind: filing, cutoff: 2027-12-31, confirmed: true}
+  will-united-airlines-file-for-bankruptcy-by-december-31-2027:    {company: united, kind: filing, cutoff: 2027-12-31, confirmed: true}
+
+  # Default before 2028, broad definition
+  will-alphabet-default-before-2028:    {company: alphabet, kind: broad default, cutoff: 2027-12-31, confirmed: true}
+  will-coreweave-default-before-2028-1: {company: coreweave, kind: broad default, cutoff: 2027-12-31, confirmed: true}
+  will-meta-default-before-2028:        {company: meta, kind: broad default, cutoff: 2027-12-31, confirmed: true}
+  will-microsoft-default-before-2028:   {company: microsoft, kind: broad default, cutoff: 2027-12-31, confirmed: true}
+  will-nvidia-default-before-2028-2:    {company: nvidia, kind: broad default, cutoff: 2027-12-31, confirmed: true}
+  will-oracle-default-before-2028-2:    {company: oracle, kind: broad default, cutoff: 2027-12-31, confirmed: true}
+  will-spacex-default-before-2028:      {company: spacex, kind: broad default, cutoff: 2027-12-31, confirmed: true}
+
+  # Bankruptcy announced or filed
+  will-american-airlines-announce-bankruptcy-by-december-31:        {company: american, kind: filing, cutoff: 2026-12-31, confirmed: true}
+  will-carvana-announce-bankruptcy-before-2027:                     {company: carvana, kind: filing, cutoff: 2026-12-31, confirmed: true}
+  will-coreweave-announce-bankruptcy-by-december-31-2027:           {company: coreweave, kind: filing, cutoff: 2027-12-31, confirmed: true}
+  will-coreweave-announce-bankruptcy-by-december-31-2028:           {company: coreweave, kind: filing, cutoff: 2028-12-31, confirmed: true}
+  will-coreweave-announce-bankruptcy-by-december-31-2029:           {company: coreweave, kind: filing, cutoff: 2029-12-31, confirmed: true}
+  will-jetblue-airways-announce-bankruptcy-before-2027-219-161-939: {company: jetblue, kind: filing, cutoff: 2026-12-31, confirmed: true}
+  will-jetblue-announce-bankruptcy-by-december-31:                  {company: jetblue, kind: filing, cutoff: 2026-12-31, confirmed: true}
+  will-jetblue-announce-bankruptcy-by-june-30-2027:                 {company: jetblue, kind: filing, cutoff: 2027-06-30, confirmed: true}
+  will-jetblue-announce-bankruptcy-by-december-31-2027:             {company: jetblue, kind: filing, cutoff: 2027-12-31, confirmed: true}
+  will-nvidia-announce-bankruptcy-by-december-31-2027:              {company: nvidia, kind: filing, cutoff: 2027-12-31, confirmed: true}
+  will-nvidia-announce-bankruptcy-by-december-31-2028:              {company: nvidia, kind: filing, cutoff: 2028-12-31, confirmed: true}
+  will-xerox-announce-bankruptcy-before-2027-511-298-531:           {company: xerox, kind: filing, cutoff: 2026-12-31, confirmed: true}

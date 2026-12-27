@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cdspoly"
+version = "0.1.0"
+description = "Compares Polymarket bankruptcy and default odds with odds implied by single-name CDS trades. Read-only."
+requires-python = ">=3.12"
+dependencies = ["pyyaml>=6", "tzdata", "openpyxl>=3.1", "numpy>=2"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "pytest-xdist>=3"]
+
+[project.scripts]
+cdspoly = "cdspoly.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests/unit"]
+pythonpath = ["tests/unit"]

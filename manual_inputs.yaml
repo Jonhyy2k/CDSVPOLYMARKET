@@ -1,0 +1,25 @@
+# Ratings and bond spreads typed in by hand. Used when a company has no usable CDS trades, and shown next to them otherwise.
+#
+# Copied on 26 December 2026 from docs/Airline_Bankruptcy_Model.xlsx, sheets Credit_PD and Sources. João has not rechecked them here.
+#
+# rating.bucket  AAA, AA, A, BBB, BB, B or CCC. Picks the S&P default rate (config.yaml) and the FRED index
+# rating.date    the day the rating was last checked, not the day it was given
+# bond           only the company's own bonds, as a spread over Treasuries. An index or another company's bond does not belong here.
+#                secured: false  senior unsecured. Grade B for 90 days from its date, then it is ignored
+#                secured: true   backed by assets. Shown at grade C, so it never gives a verdict (João, 27 December 2026)
+#
+# Left out on purpose: the workbook's Delta spread (June 2025, too old) and its American and United spreads (a peer average and an index).
+
+southwest:
+  rating: {bucket: BBB, detail: BBB / Baa2 / BBB+, date: 2026-12-26, source: 'https://www.sec.gov/Archives/edgar/data/0000092380/000119312526432199/d152988dfwp.htm'}
+  bond:   {spread_bp: 100, detail: 2029 notes at issue, date: 2026-10-26, secured: false,      # 'direct, unsecured, and unsubordinated obligations': 424B5 of 28 October 2026
+           source: 'https://www.sec.gov/Archives/edgar/data/0000092380/000119312526432199/d152988dfwp.htm'}
+delta:
+  rating: {bucket: BBB, detail: BBB- / Baa2 / BBB-, date: 2026-12-26, source: docs/Airline_Bankruptcy_Model.xlsx}
+united:
+  rating: {bucket: BB, detail: BB+ / Ba1 / BB+, date: 2026-12-26, source: 'https://www.sec.gov/Archives/edgar/data/0000100517/000010051726000186/ual-20260930.htm'}
+american:
+  rating: {bucket: B, detail: B+ / B1, date: 2026-12-26, source: 'https://dwuconsulting.com/dwu-ai/american-airlines-financial-profile'}
+jetblue:
+  rating: {bucket: CCC, detail: 'CCC+ (S&P, Fitch)', date: 2026-12-26, source: 'https://www.spglobal.com/ratings/en/regulatory/article/-/view/type/HTML/id/3576756'}
+  bond:   {spread_bp: 2123, detail: '2031 loyalty notes, 26% yield; backed by the loyalty programme, so not plain senior debt', date: 2026-12-09, secured: true, source: 'https://viewfromthewing.com/jetblues-sale-talks-with-united-and-southwest-went-nowhere-can-it-avoid-bankruptcy/'}

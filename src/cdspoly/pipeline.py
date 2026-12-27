@@ -1,0 +1,252 @@
+"""Runs the stages in order: market, contract, credit, model, compare."""
+from dataclasses import dataclass, replace
+
+from . import identify, names
+from .compare import costs, depth
+from .compare.verdict import Verdict, contract_odds, judge
+from .manual import Manual
+from .model import fallback
+from .model.fallback import Method
+from .model.grade import Estimate, Limits, estimate, select
+from .registry import Entry
+from .settings import read_yaml
+from .sources import dtcc, edgar, polymarket, rates
+from .sources.polymarket import EASTERN, Book, Market, MarketError
+from .terms import Terms, read_terms
+
+
+class Refused(MarketError):
+    pass
+
+
+class Finished(Refused):
+    """The market is closed or past its cut-off."""
+
+
+class ConfigError(ValueError):
+    pass
+
+
+@dataclass(frozen=True)
+class Config:
+    base: float
+    recoveries: tuple
+    ratios: dict                    # contract kind -> odds of YES as multiples of the CDS odds
+    limits: Limits
+    sizes: tuple
+    round_trip: float
+    default_rates: dict             # rating bucket -> odds within (1 year, 2 years)
+    default_rates_source: str
+    indices: dict                   # rating bucket -> FRED series
+
+
+@dataclass(frozen=True)
+class Side:
+    name: str                       # "YES" or "NO"
+    cost: float | None              # best price including the fee
+    limit: float | None             # odds of YES at which this side only matches a T-bill
+    fills: dict                     # dollars -> Fill
+    round_trip: depth.RoundTrip
+    capacity: float | None          # dollars that beat a T-bill at the base odds
+    excess: dict                    # (recovery, ratio) -> return over a T-bill
+    verdict: Verdict
+
+
+@dataclass(frozen=True)
+class Result:
+    config: Config
+    entry: Entry
+    market: Market
+    terms: Terms
+    book: Book
+    asof: object
+    years: float
+    tbill: float
+    tbill_day: object
+    tbill_source: object
+    growth: float
+    trades: list
+    dtcc_sources: list
+    dtcc_missing: list
+    dtcc_names: tuple               # what DTCC calls the company
+    estimate: Estimate              # from CDS trades
+    methods: list                   # every method available, best first
+    company: object                 # edgar.Accounts, or None
+    index_source: object            # where the rating index came from, if one was used
+    sides: tuple
+    warnings: list                  # (flag, sentence)
+    missing: list                   # sentences
+
+    @property
+    def used(self):
+        return self.methods[0] if self.methods else None
+
+    @property
+    def ratios(self):
+        return self.config.ratios[self.entry.kind]
+
+
+def load_config(path):
+    c = read_yaml(path, ConfigError)
+    base, levels = c["recovery"]["base"], tuple(c["recovery"]["levels"])
+    if base not in levels:
+        raise ConfigError(f"config.yaml: base recovery {base} must be one of the levels {levels}")
+    return Config(base=base, recoveries=levels, ratios={k: tuple(v) for k, v in c["filing_share"].items()}, limits=Limits(**c["trades"]),
+                  sizes=tuple(c["orders"]["sizes"]), round_trip=c["orders"]["round_trip"],
+                  default_rates={k: tuple(v) for k, v in c["ratings"]["default_rates"].items()}, default_rates_source=c["ratings"]["source"],
+                  indices=c["ratings"]["indices"])
+
+
+@dataclass(frozen=True)
+class Proposal:
+    """What a market seems to be about, before anyone has agreed."""
+    entry: Entry
+    listed: bool                    # it is in registry.yaml
+    how: str = ""                   # how the company was found
+    doubts: tuple = ()              # reasons a person has to decide
+
+
+def sec_page(raw):
+    return lambda name, url: raw.get("sec", name, url, starts=b"{")[0]
+
+
+def known_company(company, registry):
+    """The registry's own entry for this company, which may hold more than a match can find."""
+    same = lambda c: c.cik == company.cik if company.cik else c.cik is None and {names.exact(n) for n in c.names} & {names.exact(n) for n in company.names}
+    return next((e.company for e in registry.values() if same(e.company)), None)
+
+
+def with_company(entry, company, registry):
+    """`entry` about `company`, under a key no other company uses."""
+    if known := known_company(company, registry):
+        return replace(entry, company=known)
+    taken = {e.company.key for e in registry.values()}
+    return replace(entry, company=replace(company, key=f"{company.key}-{company.cik or len(taken)}") if company.key in taken else company)
+
+
+def _propose(market, terms, registry, raw):
+    if listed := registry.get(market.slug):
+        return Proposal(listed, True)
+    named = identify.named(market.question, market.rules)
+    if named.several:
+        raise Refused(f"Refused: this market covers several companies, and a report compares one.\n  {market.question}")
+    match = identify.match(named, sec_page(raw))
+    entry = with_company(Entry(match.company, terms.kind, terms.cutoff or market.api_end, False), match.company, registry)
+    return Proposal(entry, False, match.how, () if entry.company is not match.company and entry.company.us else match.doubts)
+
+
+def automatic(market, proposal, found_as):
+    """With nobody to ask: the registry's entry, or a match that leaves no doubt."""
+    if proposal.listed or not proposal.doubts:
+        return proposal.entry
+    raise Refused("Refused: it is not certain which company this market is about.\n" + "".join(f"  - {d}\n" for d in proposal.doubts)
+                  + "Run `python run.py` with this market and confirm the company once.")
+
+
+def _check_market(market, terms):
+    if terms.kind is None:
+        raise Refused(f"Refused: this market is not about a company's bankruptcy or default.\n  {market.question}")
+    if market.closed:
+        raise Finished(f"Refused: this market is closed.\n  {market.question}")
+
+
+def check_entry(entry, asof):
+    if entry.company.us is False:
+        raise Refused(f"Refused: {entry.company.name} is not a US company. Version 1 covers US issuers only.")
+    if entry.cutoff <= asof:
+        raise Finished(f"Refused: the cut-off was {entry.cutoff:%d %b %Y}, so there is no time left to price.")
+
+
+def _warnings(market, terms, entry, proposal):
+    found = []
+    if not entry.confirmed:
+        found.append(("NOT_CONFIRMED", "you have not yet confirmed this market's company, kind and cut-off in registry.yaml" if proposal.listed
+                      else f"the company was matched automatically: {proposal.how}. Run run.py with this market to confirm it once"))
+    if terms.kind != entry.kind:
+        found.append(("KIND_DIFFERS_FROM_RULES", f"registry says {entry.kind}, the rules read as {terms.kind}"))
+    if terms.cutoff is None:
+        found.append(("CUTOFF_NOT_FOUND_IN_RULES", f"using {entry.cutoff:%d %b %Y}, " + ("from the registry" if proposal.listed else "Polymarket's end date")))
+    elif terms.cutoff != entry.cutoff:
+        found.append(("CUTOFF_DIFFERS_FROM_RULES", f"registry says {entry.cutoff:%d %b %Y}, the rules say {terms.cutoff:%d %b %Y}"))
+    if market.api_end != entry.cutoff:
+        found.append(("API_END_DATE_DIFFERS", f"Polymarket's end date is {market.api_end:%d %b %Y}; the report uses {entry.cutoff:%d %b %Y}"))
+    return found
+
+
+def _fallbacks(manual, raw, asof, years, config):
+    """Methods other than CDS trades, the source of the index, and what could not be had."""
+    methods, missing, index_source = [], [], None
+    levels, oldest = config.recoveries, config.limits.oldest_days
+    if manual.bond is None:
+        missing.append("Own bond spread: none in manual_inputs.yaml")
+    elif method := fallback.bond_method(manual.bond, asof, years, levels, oldest):
+        methods.append(method)
+    else:
+        missing.append(f"Own bond spread: the one in manual_inputs.yaml is from {manual.bond.date:%d %b %Y}, {oldest} days old or more")
+    if manual.rating is None:
+        missing.append("Rating history and index: no rating in manual_inputs.yaml")
+        return methods, missing, index_source
+    series = config.indices[manual.rating.bucket]
+    body, index_source = raw.get("fred", f"{series}.csv", rates.URL.format(series), starts=b"observation_date")
+    methods.append(fallback.index_method(manual.rating, *rates.latest_yield(body, asof), years, levels))
+    if method := fallback.rating_method(manual.rating, config.default_rates, years, levels):
+        methods.append(method)
+    else:
+        missing.append(f"Rating history: the table has no figure for {manual.rating.bucket} over {years:.1f} years")
+    return methods, missing, index_source
+
+
+def _side(name, book, fee, growth, method, ratios, config):
+    buy_from, sell_to = (depth.opposite(book.bids), depth.opposite(book.asks)) if name == "NO" else (book.asks, book.bids)
+    best = min((price for price, _ in buy_from), default=None)
+    cost = None if best is None else costs.share_cost(best, fee)
+    wins = lambda pd, ratio: contract_odds(pd, ratio) if name == "YES" else 1 - contract_odds(pd, ratio)
+    odds = method.odds if method else {}
+    base = odds.get(config.base)
+    return Side(
+        name=name, cost=cost,
+        limit=None if cost is None else costs.max_yes_odds(cost, growth) if name == "NO" else cost * growth,
+        fills={usd: depth.buy(buy_from, usd, fee) for usd in config.sizes},
+        round_trip=depth.round_trip(buy_from, sell_to, config.round_trip, fee),
+        capacity=None if base is None else depth.capacity(buy_from, wins(base, 1.0), growth, fee),
+        excess={(r, ratio): costs.excess(wins(pd, ratio), cost, growth) for r, pd in odds.items() if pd is not None and cost for ratio in ratios},
+        verdict=judge(name, cost, growth, odds, ratios, config.base, method and method.grade, method is None or method.settled))
+
+
+def read_reports(raw, asof, days):
+    """Everything DTCC published in the window, for all companies."""
+    rows, sources, missing = dtcc.load(raw, asof, days)
+    reports = dtcc.latest_versions(rows)
+    return reports, dtcc.shared_payments(reports), sources, missing
+
+
+def run(reference, config, registry, raw, manual={}, decide=automatic, read_reports=read_reports, with_filings=True):
+    """`decide(market, proposal, found_as)` returns the entry to use, or raises Refused. `found_as(company)` gives the names DTCC uses for it.
+    The daily log passes a `read_reports` that remembers, and leaves out the company's filings, which stay available at the SEC."""
+    market = polymarket.find_market(lambda url, name: raw.get("polymarket", name, url, starts=polymarket.JSON), reference)
+    asof = market.source.retrieved_at.astimezone(EASTERN).date()
+    terms = read_terms(market.question, market.rules)
+    _check_market(market, terms)
+    proposal = _propose(market, terms, registry, raw)
+    check_entry(proposal.entry, asof)
+    reports, shared, sources, missing = read_reports(raw, asof, config.limits.oldest_days)
+    entry = decide(market, proposal, lambda company: dtcc.found_as(reports, company))
+    check_entry(entry, asof)
+    book = polymarket.read_book(raw, market)
+
+    body, tbill_source = raw.get("fred", "DGS1.csv", rates.URL.format("DGS1"), starts=b"observation_date")
+    tbill, tbill_day = rates.latest_yield(body, asof)
+    trades = dtcc.settle_signs(dtcc.company_trades(reports, entry.company, asof, tbill, shared))
+
+    years = (entry.cutoff - asof).days / 365
+    growth = costs.growth(tbill, years)
+    est = estimate(select(trades, entry.cutoff, asof, config.limits), years, config.recoveries, tbill, config.base)
+    others, gaps, index_source = _fallbacks(manual.get(entry.company.key, Manual()), raw, asof, years, config)
+    from_cds = fallback.cds_method(est)
+    methods = ([from_cds] if from_cds else []) + others
+    company, unfiled = edgar.load(raw, entry.company, asof) if with_filings else (None, ["Company figures: not read for the daily log"])
+    ratios = config.ratios[entry.kind]
+    sides = tuple(_side(name, book, market.fee_rate, growth, methods[0] if methods else None, ratios, config) for name in ("NO", "YES"))
+    return Result(config=config, entry=entry, market=market, terms=terms, book=book, asof=asof, years=years, tbill=tbill, tbill_day=tbill_day,
+                  tbill_source=tbill_source, growth=growth, trades=trades, dtcc_sources=sources, dtcc_missing=missing, dtcc_names=dtcc.found_as(reports, entry.company), estimate=est,
+                  methods=methods, company=company, index_source=index_source, sides=sides, warnings=_warnings(market, terms, entry, proposal), missing=gaps + unfiled)

@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "skills": {
+    "web3-polymarket": {
+      "source": "polymarket/agent-skills",
+      "sourceType": "github",
+      "skillPath": "SKILL.md",
+      "computedHash": "c961328bbc9205fe41c03c957c9b32036af5564d87be73ede307e14bb9a3be39"
+    }
+  }
+}

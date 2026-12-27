@@ -1,0 +1,14 @@
+# Secrets
+.env
+.env.*
+
+# Local data and output
+data/
+reports/
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/

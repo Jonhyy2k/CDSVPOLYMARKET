@@ -1,0 +1,37 @@
+# Settings for cdspoly. Model IDs and the LLM budget cap join this file in Phase 3.
+
+recovery:
+  base: 0.40                    # used for the headline odds and for quoting upfronts as spreads
+  levels: [0.20, 0.40, 0.60]
+
+# Odds that the contract pays YES, as a multiple of the odds of a CDS default.
+filing_share:
+  filing: [0.5, 0.7, 1.0]       # some defaults never reach a court
+  broad default: [1.0, 1.25, 1.5]       # judgement, not an estimate from data
+
+trades:
+  recent_days: 30               # grade A needs two trades this recent
+  oldest_days: 90               # older trades are not used
+  near_days: 365                # grade A needs a maturity this close to the cut-off
+  used: 5                       # the odds are the median of this many latest trades
+
+# Used only when a company has a rating in manual_inputs.yaml.
+ratings:
+  default_rates:                # S&P 1981-2024: share defaulting within [1 year, 2 years]. No figures here for A and above
+    BBB: [0.0014, 0.0038]
+    BB:  [0.0056, 0.0176]
+    B:   [0.0293, 0.0693]
+    CCC: [0.2612, 0.3592]
+  source: S&P Global annual default study, Table 24, https://maalot.co.il/Publications/FTS20250331162126.pdf
+  indices:                      # ICE BofA option-adjusted spreads on FRED
+    AAA: BAMLC0A1CAAA
+    AA:  BAMLC0A2CAA
+    A:   BAMLC0A3CA
+    BBB: BAMLC0A4CBBB
+    BB:  BAMLH0A1HYBB
+    B:   BAMLH0A2HYB
+    CCC: BAMLH0A3HYC
+
+orders:
+  sizes: [100, 500, 1000]       # dollars
+  round_trip: 500
