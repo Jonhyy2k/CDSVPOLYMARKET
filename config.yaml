@@ -1,4 +1,4 @@
-# Settings for cdspoly. Model IDs and the LLM budget cap join this file in Phase 3.
+# Settings for cdspoly.
 
 recovery:
   base: 0.40                    # used for the headline odds and for quoting upfronts as spreads
@@ -35,3 +35,12 @@ ratings:
 orders:
   sizes: [100, 500, 1000]       # dollars
   round_trip: 500
+
+llm:                            # Claude reads the rules and the 8-Ks and writes the case for and against. It never produces a number
+  model: claude-haiku-5-5
+  fallback: claude-sonnet-5-6   # asked once when Haiku's answer fails its checks twice
+  cap: 0.10                     # dollars a run
+  longest: 200000               # characters in one prompt, well under the 100,000 tokens above which Haiku costs five times more
+  prices:                       # dollars per million tokens [in, out], read at platform.claude.com on 27 December 2026
+    claude-haiku-5-5: [0.10, 0.50]
+    claude-sonnet-5-6: [2.00, 10.00]

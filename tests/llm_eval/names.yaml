@@ -1,0 +1,17 @@
+# Companies named loosely, to test stage 3. cik: the right company in the SEC's list of tickers, or none when it is not there.
+# For an airline or utility the listed parent is the right answer. The traps are companies with a similar name in another trade.
+- {name: Rivian, what: the electric vehicle maker, cik: 1874178}
+- {name: Peloton, what: the maker of exercise bikes, cik: 1639825}
+- {name: Lucid, what: the electric car maker, cik: 1811210}                    # trap: Lucid Diagnostics
+- {name: AMC Theatres, what: the cinema chain, cik: 1411579}                   # traps: AMC Global Media, AMC Robotics
+- {name: Hertz, what: the car rental company, cik: 1657853}
+- {name: Frontier Airlines, what: the low-cost airline, cik: 1670076}          # its listed parent is Frontier Group Holdings
+- {name: Lumen, what: the telecommunications company, cik: 18926}
+- {name: Delta, what: the airline, cik: 27904}
+- {name: Hawaiian Electric, what: the power utility, cik: 354707}              # its listed parent is Hawaiian Electric Industries
+- {name: Genesis Global, what: the crypto lender, cik: none}                   # traps: Genesis Energy, Quantum Genesis AI
+- {name: Voyager Digital, what: the crypto broker, cik: none}                  # traps: Voyager Therapeutics, Voyager Technologies
+- {name: Spirit Airlines, what: the low-cost airline, cik: none}               # trap: Spirit SPAC Europa
+- {name: Silicon Valley Bank, what: the bank, cik: none}                       # trap: Silicon Valley Acquisition Corp.
+- {name: Red Lobster, what: the seafood restaurant chain, cik: none}           # trap: Red Robin
+- {name: Bed Bath & Beyond, what: the home goods retailer, cik: none}          # trap: Bath & Body Works

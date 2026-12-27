@@ -5,9 +5,9 @@ Full specification: `PROJECT_BRIEF.md`. If this file and the brief disagree, ask
 
 ## Current phase
 
-**Phase 3 (LLM).** Stages 2, 3, 6 and 9 plus the evaluation set. Gates 0 and 1 passed on 26 December 2026, Gate 2 on 27 December. No LLM code exists yet.
-Gate 3: the targets in section 6 of the brief are met, at under $0.02 a report.
-Phase 4's daily log was built first, as João asked on 27 December 2026. Past gaps are rebuilt by `cdspoly rebuild`. The first test of whether the gap predicts Polymarket is `cdspoly predict`: `NOT SHOWN` on 27 December 2026 (section 14 of the brief). Its rules in section 8 were fixed before the result; do not change them to get another answer.
+**Phase 4 (logging).** Phases 0 to 3 are built. Gates 0 and 1 passed on 26 December 2026, Gates 2 and 3 on 27 December (results in section 14 of the brief).
+The daily log collects 60 to 90 days, then the gap test is run again. Past gaps are rebuilt by `cdspoly rebuild`. The first test of whether the gap predicts Polymarket is `cdspoly predict`: `NOT SHOWN` on 27 December 2026. Its rules in section 8 were fixed before the result; do not change them to get another answer.
+João checked the labels in `tests/llm_eval/contracts.yaml`. Do not change the prompt in `llm/contract.py` or a label because of what Claude answered on these 25: a changed prompt needs new contracts to be measured on.
 The tool must work for any Polymarket market about a US company's bankruptcy or default, not only those in `registry.yaml`.
 After each gate in section 9 of the brief: stop, show the result, wait.
 
@@ -40,7 +40,10 @@ python run.py confirm                                         # João confirms t
 .venv\Scripts\cdspoly rebuild                                # past gaps from public history, about 3 minutes; replaces the table `rebuilt`
 .venv\Scripts\cdspoly predict                                # does the gap say where Polymarket goes next? Reads the table `rebuilt`; no network
 .venv\Scripts\cdspoly report <market> --offline 2026-12-26    # rebuild from files saved that UTC day
-.venv\Scripts\python -m pytest -q -n 4    # about 20 seconds, no network
+.venv\Scripts\cdspoly report <market> --no-llm                  # without Claude: keywords only, no case
+.venv\Scripts\python tests\llm_eval\check.py                  # writes the page where João checks the labels
+.venv\Scripts\python tests\llm_eval\measure.py                # how well Claude reads the 25 contracts; costs a few cents
+.venv\Scripts\python -m pytest -q -n 4    # about 45 seconds, no network
 .venv\Scripts\python -m pytest -q tests\excel    # about 25 seconds; opens a hidden Excel and compares its results with Python
 .venv\Scripts\python phase0\gate0.py 2026-12-26    # Gate 0 trade counts; offline once data/raw/{date} exists
 ```
@@ -49,6 +52,9 @@ A report prints to the terminal and writes `reports/{date}/{slug}.html` and `.xl
 
 ## Notes
 
+- `ANTHROPIC_API_KEY` is a Windows user variable. Never print it, save it or put it in a command. Tests replace Claude with `tests/unit/fake_claude.py`.
+- Every call to Claude, with its cost and the reason if its answer was rejected, is in the table `llm_calls` of `data/cdspoly.sqlite`. Answers are reused when model, prompt and text are the same.
+- The daily log and `rebuild` never call Claude.
 - `cdspoly rebuild` must never use anything a person could not have known on the day: DTCC files up to the day before, the T-bill of the day before, nothing from `manual_inputs.yaml`.
 - `data/log.txt` has one line per run of the daily log, and every failure. `tools\schedule_log.ps1` sets up the Windows task (`-Check` changes nothing). João approved it on 27 December 2026; the task is `cdspoly daily log`, at 21:30 and 23:00.
 - `run.py` writes `confirmed: true` to `registry.yaml` on João's yes. Never answer it for them: try it in a copy of the settings (`ask.main(home=...)`).

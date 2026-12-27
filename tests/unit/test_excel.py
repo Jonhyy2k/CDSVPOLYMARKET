@@ -11,7 +11,7 @@ from test_terms import FILING
 
 from cdspoly.http import SourceUnavailable
 
-SHEETS = ["Summary", "Inputs", "Contract", "CDS", "Credit", "Company", "Edge", "Depth", "Sensitivity", "History", "Sources"]
+SHEETS = ["Summary", "Inputs", "Contract", "CDS", "Credit", "Company", "Case", "Edge", "Depth", "Sensitivity", "History", "Sources"]
 BLUE, GREEN, BLACK = "000000FF", "00008000", "00000000"
 
 

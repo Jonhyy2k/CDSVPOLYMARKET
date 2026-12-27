@@ -102,3 +102,9 @@ def test_company_figures_and_watched_filings(page):
     text = page().text
     assert "$3,600m" in text and "$5,887m" in text and "-$300m" in text
     assert "Debt payment accelerated" in text and "data.sec.gov" in text
+
+
+def test_sources_link_to_the_full_address(page):
+    links = [v for k, v in page().attributes if k == "href"]
+    assert any(v.startswith("https://gamma-api.polymarket.com/markets?slug=") for v in links)
+    assert any("DGS1" in v for v in links) and all(v.startswith("https://") for v in links)

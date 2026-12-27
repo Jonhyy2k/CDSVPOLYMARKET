@@ -11,6 +11,8 @@ python run.py
 Type the market's address, ID or slug. If an event has several markets, pick one from the list. The first time you use a market, the script shows which company it found and asks you to confirm it.
 You get the report on screen, a one-page HTML file and an Excel workbook in `reports/{date}/`.
 
+Claude reads the market's rules and the company's recent 8-Ks, and writes the case for and against. It never produces a number: code does, and code checks every quote. This needs `ANTHROPIC_API_KEY` in the environment and has cost under a cent a report. Without a key, or with `cdspoly report <market> --no-llm`, those parts are left out and the report says so.
+
 Set it up once:
 
 ```

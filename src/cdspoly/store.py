@@ -113,6 +113,9 @@ create table if not exists log_failures (time text, asof text, market_slug text,
 create table if not exists rebuilt (asof text, market_slug text, company text, kind text, cutoff text, confirmed integer, market_day integer, mid real,
     mid_time text, last_trade real, last_trade_time text, trades_24h integer, odds real, odds_by_recovery text, spread real, grade text, dated text, flags text,
     trade_ids text, tbill real, dtcc_days_missing integer, missing text, method text, rebuilt_at text, primary key (asof, market_slug));
+create table if not exists llm_calls (id integer primary key, key text, time text, market_slug text, task text, model text, input_tokens integer,
+    output_tokens integer, cost real, stop_reason text, output text, accepted integer, problem text);
+create index if not exists llm_calls_by_key on llm_calls (key);
 create table if not exists comparisons (run_id integer, side text, cost real, limit_odds real, excess real, capacity real, verdict text, reason text);
 """
 
@@ -200,6 +203,19 @@ class History:
     def log_failure(self, time, asof, slug, reason):
         with self._open() as db:
             db.execute("insert into log_failures values (?, ?, ?, ?)", (time.isoformat(), asof.isoformat(), slug, reason))
+
+    def save_call(self, **call):
+        """One answer from Claude, as it came, with what it cost and what was wrong with it."""
+        with self._open() as db:
+            db.execute(f"insert into llm_calls ({','.join(call)}) values ({','.join(':' + n for n in call)})", call)
+
+    def find_answer(self, key):
+        """(text, time) of the latest accepted answer to exactly this question, or None."""
+        if not self.path.exists():
+            return None
+        with self._open() as db:
+            found = db.execute("select output, time from llm_calls where key = ? and accepted order by id desc limit 1", (key,)).fetchone()
+        return found and (found[0], datetime.fromisoformat(found[1]))
 
     def save_rebuilt(self, rows):
         """Past days worked out from public history. Kept apart from what was seen live. Replaces what was rebuilt before for the same markets."""

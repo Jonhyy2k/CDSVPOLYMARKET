@@ -34,6 +34,7 @@ STORIES = {
     "rating only": dict(web=Web(trades=[]), manual=Manual(RATING)),
     "nothing at all, empty book": dict(web=Web(trades=[], bids=[], asks=[])),
 }
+EXCEL_DIED = ("0x800706BA", "0x800706BE", "0x80010108")      # it sometimes does when the computer is busy; tried once more
 CHANGED = dict(base=0.35, levels=(0.1, 0.35, 0.55), ratios=(0.4, 0.8, 1.3), sizes=(50, 750, 5000), round_trip=900, tbill=0.031, fee=0.02)
 
 
@@ -78,8 +79,11 @@ def recalculated(tmp_path_factory):
             expected[name, label] = (len(jobs), result, cells)
             jobs.append({"path": str(place / "book.xlsx"), "changes": change})
     (folder / "jobs.json").write_text(json.dumps(jobs), encoding="utf-8")
-    done = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(Path(__file__).with_name("recalc.ps1")), "-Jobs", str(folder / "jobs.json"),
-                    "-Out", str(folder / "out.json")], capture_output=True, text=True, errors="replace", timeout=300)
+    for _ in range(2):
+        done = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(Path(__file__).with_name("recalc.ps1")), "-Jobs", str(folder / "jobs.json"),
+                        "-Out", str(folder / "out.json")], capture_output=True, text=True, errors="replace", timeout=300)
+        if not any(code in done.stderr for code in EXCEL_DIED):
+            break
     assert done.returncode == 0, done.stderr
     values = json.loads((folder / "out.json").read_text(encoding="utf-8"))
     return {key: (result, cells, values[n]) for key, (n, result, cells) in expected.items()}

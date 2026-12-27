@@ -4,6 +4,7 @@ from collections import Counter
 from statistics import median
 
 from ..compare.costs import break_even_spread
+from ..llm.contract import EVENTS, LABELS
 from ..sources.edgar import FILING_DAYS, WATCH
 
 BUCKETS = ((1.5, "under 1.5 years"), (3.5, "1.5 to 3.5 years"), (6, "3.5 to 6 years"), (100, "over 6 years"))
@@ -120,7 +121,59 @@ def _trades(r):
     return lines
 
 
+PAYS = {"counts": "Yes", "does not count": "No", "unclear": "Unclear"}
+SIDES = (("for_yes", "Case for YES"), ("for_no", "Case for NO"), ("would_change", "What would change the view"))
+BY_CLAUDE = "Words by Claude, numbers by code. Claude can still be wrong about what they mean"
+
+
+def short(quote, most=170):
+    return quote if len(quote) <= most else quote[:quote.rindex(" ", 0, most)] + "..."
+
+
+def term_rows(r):
+    """(events, "Yes" or "No", the words in the rules), with events that rest on the same words together."""
+    grouped = {}
+    for name in EVENTS:
+        ruling = getattr(r.contract.value.events, name)
+        if ruling.answer != "unclear":
+            grouped.setdefault((PAYS[ruling.answer], " ".join(ruling.quote.split())), []).append(LABELS[name])
+    return sorted(((", ".join(names), pays, quote) for (pays, quote), names in grouped.items()), key=lambda row: row[1] != "Yes")
+
+
+def unclear(r):
+    return [LABELS[name] for name in EVENTS if getattr(r.contract.value.events, name).answer == "unclear"]
+
+
+def claude_sources(r):
+    """(what Claude wrote, model, time)"""
+    found = [("Contract terms", r.contract)] if r.contract else []
+    found += [(f"Facts from the 8-K of {day(e.filing.filed)}", e.answer) for e in r.events] + ([("Case for and against", r.case.answer)] if r.case else [])
+    return list(dict.fromkeys((what, a.model, a.time) for what, a in found))
+
+
+def _contract_by_claude(r):
+    lines = [l for flag, text in r.warnings for l in _wrap(f"{flag}: {text}", "  ")]
+    for names, pays, quote in term_rows(r):
+        lines += _wrap(f"{pays:<4}{names}", "  ") + _wrap(f"“{quote}”", "        ")
+    if open_ones := unclear(r):
+        lines += _wrap("Unclear from the rules: " + ", ".join(open_ones), "  ")
+    for u in r.contract.value.doubts:
+        lines += _wrap(f"Doubt: {u.point}", "  ") + _wrap(f"“{' '.join(u.quote.split())}”", "        ")
+    return ["CONTRACT [1]. Does it pay YES on this alone? Read by Claude; code checked that each quote is in the rules"] + lines
+
+
+def _case(r):
+    if not r.case:
+        return ["CASE FOR AND AGAINST", "  Not available. The reason is under Sources"]
+    lines = [f"CASE FOR AND AGAINST. {BY_CLAUDE}"]
+    for side, title in SIDES:
+        lines += [f"  {title}"] + [l for text, facts in getattr(r.case, side) for l in _wrap(f"- {text}" + (f" [{'; '.join(facts)}]" if facts else ""), "    ")]
+    return lines
+
+
 def _contract(r):
+    if r.contract:
+        return _contract_by_claude(r)
     lines = [l for flag, text in r.warnings for l in _wrap(f"{flag}: {text}", "  ")] + [f'  {flag}: "{quote}"' for flag, quote in r.terms.flags]
     return ["CONTRACT [1]"] + (lines or ["  No flags"]) + ["  Terms were read by keyword only. Read the rules before relying on them."]
 
@@ -142,13 +195,17 @@ def watched(filing):
     return ", ".join(f"{meaning} ({number})" for number, meaning in filing.items if number in WATCH)
 
 
+def _events(r, filing):
+    return [l for e in r.events if e.filing == filing for l in _wrap(f"{e.fact.event}: {e.fact.summary}", "      ") + _wrap(f"“{' '.join(e.fact.quote.split())}”", "        ")]
+
+
 def _company(r):
     c, lines = r.company, ["COMPANY, AS FILED WITH THE SEC. Not used in the odds"]
     if c and c.figures:
         lines += _table(company_rows(c))
     if c and c.filings is not None:
         found = [f for f in c.filings if f.watch]
-        lines += [f"  8-Ks in the last {FILING_DAYS} days: {len(c.filings)}, with a watched item: {len(found)}"] + [l for f in found for l in (f"    {day(f.filed)}  {watched(f)}", f"      {f.url}")]
+        lines += [f"  8-Ks in the last {FILING_DAYS} days: {len(c.filings)}, with a watched item: {len(found)}"] + [l for f in found for l in (f"    {day(f.filed)}  {watched(f)}", f"      {f.url}", *_events(r, f))]
     return lines if len(lines) > 1 else lines + ["  Not available. The reason is under Sources"]
 
 
@@ -166,6 +223,7 @@ def _sources(r):
         if m.name == "Rating history":
             lines += _wrap(f"Default rates: {r.config.default_rates_source}", "  ")
     lines += [f"  {what}: {s.url}  {stamp(s.retrieved_at)}" for what, s in (r.company.sources if r.company else ())]
+    lines += [f"  {what}: {model}, {stamp(time)}" for what, model, time in claude_sources(r)]
     lines += [f"  Missing. {m}" for m in r.missing]
     if r.dtcc_missing:
         lines += [f"  Missing DTCC days, not published when asked: {', '.join(day(d) for d in r.dtcc_missing)}"]
@@ -178,4 +236,4 @@ def render(r):
             f"As of {stamp(r.market.source.retrieved_at)}."]
     notes = ["NOTES", "  CDS odds include a risk premium, so they tend to overstate real-world odds. Nothing here corrects for that.",
              "  A verdict describes the numbers. It is not advice to trade."]
-    return "\n\n".join("\n".join(part) for part in (head, _odds(r), _verdict(r), _methods(r), _edge(r), _depth(r), _trades(r), _company(r), _contract(r), notes, _sources(r))) + "\n"
+    return "\n\n".join("\n".join(part) for part in (head, _odds(r), _verdict(r), _methods(r), _edge(r), _depth(r), _trades(r), _company(r), _contract(r), _case(r), notes, _sources(r))) + "\n"

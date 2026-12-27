@@ -2,7 +2,7 @@
 from html import escape as e
 
 from ..sources.edgar import FILING_DAYS
-from .text import FLAGS, KINDS, bp, company_rows, day, no_evidence, pct, stamp, usd, watched
+from .text import BY_CLAUDE, FLAGS, KINDS, SIDES, bp, claude_sources, company_rows, day, no_evidence, pct, short, stamp, term_rows, unclear, usd, watched
 
 STYLE = """
 @page { size: A4; margin: 9mm }
@@ -21,12 +21,14 @@ th { background: #ededed; text-align: left; font-size: 11px; -webkit-print-color
 th, td { padding: 2px 6px; border-bottom: 1px solid #ddd; vertical-align: top }
 td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap }
 p, ul { margin: 3px 0 } ul { padding-left: 16px }
-.small, .small td { font-size: 10.5px; color: #444 } .small td { overflow-wrap: anywhere }
+.small, .small td { font-size: 10.5px; color: #444 } .small td { overflow-wrap: anywhere; padding: 1px 6px }
+.cols { columns: 2; column-gap: 22px } .cols li { break-inside: avoid }
 svg text { font: 11px Arial, Helvetica, sans-serif; fill: #111 } svg .axis { fill: #666; font-size: 10px }
-@media print { body { zoom: .8 } a { color: #111 } }
+@media print { body { zoom: .8 } a { color: #111 } .back { break-before: page } }
 @media (max-width: 620px) { .two { grid-template-columns: 1fr } .wide { overflow-x: auto } }
 """
 INK, AMBER, BAND = "#111111", "#b87400", "#d9d9d9"
+QUOTE, FACTS = 100, 5                       # most characters of an 8-K quote, and most 8-K facts, on the page; the workbook has everything
 
 
 def _event(r):
@@ -125,28 +127,65 @@ def _company(r):
     if not c or c.filings is None:
         return figures, "<p>Not available. The reason is under What is missing.</p>"
     found = [f for f in c.filings if f.watch]
-    rows = "".join(f'<li>{day(f.filed)}: <a href="{e(f.url)}">{e(watched(f))}</a></li>' for f in found[:4])
+    facts = [x for f in found[:4] for x in r.events if x.filing == f]
+    said = lambda f: "".join(f'<br>{e(x.fact.summary)} <span class="small">“{e(short(x.fact.quote, QUOTE))}”</span>' for x in facts[:FACTS] if x.filing == f)
+    rows = "".join(f'<li>{day(f.filed)}: <a href="{e(f.url)}">{e(watched(f))}</a>{said(f)}</li>' for f in found[:4])
     more = f"<p>{len(found) - 4} more in the workbook.</p>" if len(found) > 4 else ""
+    if len(facts) > FACTS:
+        more += f"<p>{len(facts) - FACTS} more fact{'s' if len(facts) > FACTS + 1 else ''} in the workbook.</p>"
     return figures, f"<p>{len(c.filings)} in the last {FILING_DAYS} days, {len(found)} with a watched item.</p><ul>{rows}</ul>{more}"
+
+
+def _list(lines):
+    return "<ul>" + "".join(f"<li>{line}</li>" for line in lines) + "</ul>"
+
+
+def _contract(r):
+    warnings = [f"<b>{e(flag)}</b>: {e(text)}" for flag, text in r.warnings]
+    if not r.contract:
+        lines = warnings + [f"<b>{e(flag)}</b>: “{e(quote)}”" for flag, quote in r.terms.flags]
+        return "<h2>Contract terms, read by keyword only</h2>" + (_list(lines) if lines else "<p>No flags.</p>")
+    open_ones, doubts = unclear(r), [f"Doubt: {e(u.point)}" for u in r.contract.value.doubts]
+    rows = [(names, pays, f"“{short(quote)}”") for names, pays, quote in term_rows(r)]
+    return ("<h2>Does it pay YES on this alone? Read by Claude, quotes checked by code</h2>" + _table(["Event", "Pays", "The words in the rules"], rows, small=True)
+            + _list(warnings + ([f"Unclear from the rules: {e(', '.join(open_ones))}"] if open_ones else []) + doubts))
+
+
+def _case(r):
+    if not r.case:
+        return ""
+    points = lambda side: _list(e(text) + (f' <span class="small">[{e("; ".join(facts))}]</span>' if facts else "") for text, facts in getattr(r.case, side))
+    first, second, third = (f"<h2>{title}</h2>{points(side)}" for side, title in SIDES)
+    return f'<div class="two"><section>{first}</section><section>{second}</section></div>{third}<p class="small">{BY_CLAUDE}.</p>'
+
+
+def _source(what, where, when):
+    """The address is behind the name, so a printed page shows only the site."""
+    site = where.removeprefix("https://").split("/")[0]
+    return f'<a href="{e(where)}">{e(what)}</a>, {e(site)}, {e(when)}' if where.startswith("https://") else f"{e(what)}, {e(where)}, {e(when)}"
 
 
 def _sources(r):
     times = sorted(s.retrieved_at for s in r.dtcc_sources)
     rows = [("Market and rules", r.market.source.url, stamp(r.market.source.retrieved_at)), ("Order book", r.book.source.url.split("?")[0], stamp(r.book.source.retrieved_at)),
-            ("CDS trades", f"https://pddata.dtcc.com, {len(times)} daily files", stamp(times[-1]) if times else "-"), (f"T-bill, {r.tbill:.2%} on {day(r.tbill_day)}", r.tbill_source.url, stamp(r.tbill_source.retrieved_at))]
+            (f"CDS trades, {len(times)} daily files", "https://pddata.dtcc.com", stamp(times[-1]) if times else "-"), (f"T-bill, {r.tbill:.2%} on {day(r.tbill_day)}", r.tbill_source.url, stamp(r.tbill_source.retrieved_at))]
     for m in r.methods:
         if m.name == "Index for its rating":
             rows.append((m.name, r.index_source.url, stamp(r.index_source.retrieved_at)))
         elif m.name != "CDS trades":
             rows.append((m.name, m.source, f"typed in, dated {day(m.dated)}"))
     rows += [(what, s.url, stamp(s.retrieved_at)) for what, s in (r.company.sources if r.company else ())]
-    return _table(None, rows, small=True)
+    by_model = {}
+    for what, model, time in claude_sources(r):
+        by_model.setdefault(model, []).append((what, time))
+    for model, parts in by_model.items():
+        first, last = (stamp(pick(time for _, time in parts)) for pick in (min, max))
+        rows.append(("; ".join(what for what, _ in parts), f"by Claude, {model}", first if first == last else f"{first} to {last}"))
+    return f'<ul class="small cols">{"".join(f"<li>{_source(*row)}</li>" for row in rows)}</ul>'
 
 
 def build(r, path):
-    contract = [f"<b>{e(flag)}</b>: {e(text)}" for flag, text in r.warnings] + [f"<b>{e(flag)}</b>: “{e(quote)}”" for flag, quote in r.terms.flags]
-    missing = r.missing + [f"DTCC file for {day(d)}: not published when asked" for d in r.dtcc_missing] + ["Case for and against: written by the LLM stage, which is not built yet"]
-    items = lambda lines: "<ul>" + "".join(f"<li>{line}</li>" for line in lines) + "</ul>"
+    missing = r.missing + [f"DTCC file for {day(d)}: not published when asked" for d in r.dtcc_missing]
     verdicts = _table(["", "Verdict", "Why"], [(f"Buy {s.name}", s.verdict.label, s.verdict.reason) for s in r.sides])
     figures, filings = _company(r)
     body = f"""<!DOCTYPE html>
@@ -162,10 +201,11 @@ def build(r, path):
 <h2>Default odds by method</h2><div class="wide">{_methods(r)}</div>
 <div class="two"><section><h2>Company, not used in the odds</h2>{figures}</section>
 <section><h2>Recent 8-Ks</h2>{filings}</section></div>
-<div class="two"><section><h2>Contract terms, read by keyword only</h2>{items(contract) if contract else "<p>No flags.</p>"}</section>
-<section><h2>What is missing</h2>{items(e(m) for m in missing)}</section></div>
+{_case(r)}
+<div{' class="back"' if r.contract else ""}>{_contract(r)}
+<h2>What is missing</h2>{_list(e(m) for m in missing) if missing else "<p>Nothing.</p>"}
 <h2>Sources</h2>{_sources(r)}
-<p class="small">CDS odds include a risk premium, so they tend to overstate real-world odds. Nothing here corrects for that. A verdict describes the numbers. It is not advice to trade.</p>
+<p class="small">CDS odds include a risk premium, so they tend to overstate real-world odds. Nothing here corrects for that. A verdict describes the numbers. It is not advice to trade.</p></div>
 </main></body></html>
 """
     path.parent.mkdir(parents=True, exist_ok=True)

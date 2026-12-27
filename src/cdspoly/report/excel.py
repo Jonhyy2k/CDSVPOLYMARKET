@@ -11,7 +11,8 @@ from openpyxl.utils import get_column_letter as letter
 
 from ..model.cds import accrued
 from ..sources.edgar import FILING_DAYS
-from .text import FLAGS, KINDS, no_evidence, stamp
+from ..llm.contract import EVENTS, LABELS
+from .text import BY_CLAUDE, FLAGS, KINDS, SIDES, claude_sources, no_evidence, stamp
 
 BLACK, AMBER, GREY, BLUE, GREEN, FAINT = "111111", "FFB000", "EDEDED", "0000FF", "008000", "666666"
 PCT, PCT1, BP, USD, CENTS, SHARES, DAY = "0.00%;(0.00%);-", "0.0%;(0.0%);-", '#,##0" bp"', "$#,##0;($#,##0);-", "$#,##0.00;($#,##0.00);-", "#,##0.00;(#,##0.00);-", "d mmm yyyy"
@@ -416,19 +417,48 @@ def _sensitivity(book, r, i, depth):
 
 
 def _contract(book, r):
-    p = Page(book, "Contract", "CONTRACT", "Terms were read by keyword only. Read the rules before relying on them", (30, 110))
+    how = "Read by Claude; code checked that each quote is in the rules" if r.contract else "Terms were read by keyword only"
+    p = Page(book, "Contract", "CONTRACT", f"{how}. Read the rules before relying on them", (34, 110))
     rows = [("Question", r.market.question), ("Address", f"https://polymarket.com/market/{r.market.slug}"), ("Condition ID", r.market.condition_id), ("Company", r.entry.company.name), ("Kind", KINDS[r.entry.kind]),
             ("Cut-off, US Eastern", f"{r.entry.cutoff:%d %b %Y} (registry.yaml)"), ("Cut-off found in the rules", f"{r.terms.cutoff:%d %b %Y}" if r.terms.cutoff else "not found"),
             ("Polymarket's end date", f"{r.market.api_end:%d %b %Y}")]
-    rows += r.warnings + [(flag, f"“{quote}”") for flag, quote in r.terms.flags]
+    rows += r.warnings + ([] if r.contract else [(flag, f"“{quote}”") for flag, quote in r.terms.flags])
     for n, (label, value) in enumerate(rows, 4):
         p.text(f"B{n}", label); p.text(f"C{n}", value, wrap=True)
     n = len(rows) + 5
+    if r.contract:
+        p.section(n, "Does it pay YES on this alone?")
+        p.heads(n + 1, ["Event", "Answer, and the words in the rules"])
+        n += 2
+        for name in EVENTS:
+            ruling = getattr(r.contract.value.events, name)
+            p.text(f"B{n}", LABELS[name]); p.text(f"C{n}", "Unclear from the rules" if ruling.answer == "unclear" else f"{'Yes' if ruling.answer == 'counts' else 'No'}: “{' '.join(ruling.quote.split())}”", wrap=True)
+            n += 1
+        for u in r.contract.value.doubts:
+            p.text(f"B{n}", "Doubt"); p.text(f"C{n}", f"{u.point} “{' '.join(u.quote.split())}”", wrap=True)
+            n += 1
+        n += 1
     p.section(n, "Rules, as published")
     for line in filter(None, (l.strip() for l in r.market.rules.splitlines())):
         n += 1
         p.text(f"C{n}", line, size=9, wrap=True)
         p.sheet.row_dimensions[n].height = min(400, 13 * (len(line) // 128 + 1))
+
+
+def _case(book, r):
+    p = Page(book, "Case", "CASE FOR AND AGAINST", BY_CLAUDE, (110, 70))
+    if not r.case:
+        p.text("B4", "Not available. The reason is on the Sources sheet", line=False)
+        return
+    n = 4
+    for side, title in SIDES:
+        p.section(n, title)
+        p.heads(n + 1, ["Point", "Facts behind it"])
+        n += 2
+        for text, facts in getattr(r.case, side):
+            p.text(f"B{n}", text, wrap=True); p.text(f"C{n}", "; ".join(facts) or "-", size=9, wrap=True)
+            n += 1
+        n += 1
 
 
 def _trades(book, r):
@@ -528,6 +558,15 @@ def _company(book, r):
             row += 1
     else:
         p.text(f"B{row}", "None" if c and c.filings is not None else "Not available", line=False)
+    if r.events:
+        row += 1
+        p.section(row, "What Claude found in the watched ones. Code checked that each quote is in the filing"); row += 1
+        p.heads(row, ["In plain words", "Kind", "Filed", "The words in the filing"]); row += 1
+        for x in r.events:
+            p.text(f"B{row}", x.fact.summary, size=9, wrap=True); p.text(f"C{row}", x.fact.event, size=9, wrap=True)
+            p.number(f"D{row}", x.filing.filed, DAY)
+            p.text(f"E{row}", " ".join(x.fact.quote.split()), size=9, wrap=True)
+            row += 1
     return at
 
 
@@ -566,6 +605,7 @@ def _sources(book, r):
         if m.name != "CDS trades":
             rows.append((m.name, r.index_source.url if m.name == "Index for its rating" else m.source, fetched, f"Grade {m.grade}. {m.detail}"))
     rows += [(what, s.url, stamp(s.retrieved_at), "The company's own filings. Quarterly figures are not audited") for what, s in (r.company.sources if r.company else ())]
+    rows += [(f"{what}, by Claude", model, stamp(time), "Quotes checked by code. The reading itself can be wrong") for what, model, time in claude_sources(r)]
     rows += [("Missing", text, "-", "-") for text in r.missing] + [("Missing", f"DTCC file for {d:%d %b %Y}", "-", "Not published when asked") for d in r.dtcc_missing]
     for n, line in enumerate(rows, 5):
         for col, value in zip("BCDE", line):
@@ -614,7 +654,7 @@ def _summary(book, r, i, credit, depth, edge):
     p.sheet.add_chart(chart, "K8")
 
 
-ORDER = ("Summary", "Inputs", "Contract", "CDS", "Credit", "Company", "Edge", "Depth", "Sensitivity", "History", "Sources")
+ORDER = ("Summary", "Inputs", "Contract", "CDS", "Credit", "Company", "Case", "Edge", "Depth", "Sensitivity", "History", "Sources")
 
 
 def build(r, past, path):
@@ -628,7 +668,7 @@ def build(r, past, path):
     edge = _edge(book, r, inputs, credit, depth)
     _sensitivity(book, r, inputs, depth)
     company = _company(book, r)
-    _contract(book, r); _trades(book, r); _history(book, r, past); _sources(book, r)
+    _contract(book, r); _case(book, r); _trades(book, r); _history(book, r, past); _sources(book, r)
     _summary(book, r, inputs, credit, depth, edge)
     for page in book.pages:
         page.line_up()

@@ -67,7 +67,8 @@ def _company(key, legal, cik, title, abroad, get):
                    names=tuple({names.short(n): n for n in reversed(known)}.values())[::-1])
 
 
-def _listed(get):
+def listed(get):
+    """Every company in the SEC's list of tickers."""
     return list(json.loads(get("company_tickers.json", TICKERS)).values())
 
 
@@ -77,10 +78,10 @@ def _unsure_of_country(company):
 
 def match(name, get):
     """`get(name, url)` returns a page from the SEC."""
-    listed, doubts = _listed(get), []
+    rows, doubts = listed(get), []
     wanted = name.legal or name.short
-    titles = {r["cik_str"]: r["title"] for r in listed}
-    by_ticker = {r["cik_str"] for r in listed if r["ticker"] in name.tickers}
+    titles = {r["cik_str"]: r["title"] for r in rows}
+    by_ticker = {r["cik_str"] for r in rows if r["ticker"] in name.tickers}
     if name.legal:
         same = {cik for cik, title in titles.items() if names.exact(title) == names.exact(name.legal)}
     else:
@@ -102,11 +103,19 @@ def match(name, get):
     return Match(company, how, tuple(doubts) + _unsure_of_country(company))
 
 
+def chosen(name, cik, get):
+    """The company Claude picked from the SEC's list. Always a doubt, so a person has to agree."""
+    title = next(r["title"] for r in listed(get) if r["cik_str"] == cik)
+    company = _company(name.short, name.legal or title, cik, title, name.abroad, get)
+    how = f"Claude picked {title} (CIK {cik}) from the SEC's list for {name.legal or name.short}"
+    return Match(company, how, (how,) + _unsure_of_country(company))
+
+
 def look_up(typed, get):
     """The company for a ticker or CIK a person typed, or None."""
     typed = typed.strip().upper()
     number = re.fullmatch(r"(?:CIK)?0*(\d+)", typed)
-    row = next((r for r in _listed(get) if (r["cik_str"] == int(number[1]) if number else r["ticker"] == typed)), None)
+    row = next((r for r in listed(get) if (r["cik_str"] == int(number[1]) if number else r["ticker"] == typed)), None)
     if row is None:
         return None
     company = _company(names.display(row["title"]), row["title"], row["cik_str"], None, False, get)

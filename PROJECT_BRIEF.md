@@ -67,7 +67,8 @@ The repository root is the project root; there is no extra `cdspoly/` folder aro
   src/cdspoly/
     cli.py  types.py  http.py  store.py
     sources/   polymarket.py  dtcc.py  edgar.py  rates.py
-    llm/       client.py  contract.py  entity.py  filings.py  narrative.py
+    facts.py   the facts the case for and against may use
+    llm/       client.py  checks.py  contract.py  entity.py  filings.py  narrative.py  reader.py
     model/     cds.py  hazard.py  equity.py  grade.py
     compare/   costs.py  depth.py  verdict.py
     report/    excel.py  html.py
@@ -209,11 +210,11 @@ At $0.10 per million input tokens and $0.50 output, a report using 40,000 input 
 |---|---|---|---|
 | Contract terms | Rules text | Events that count, events that do not, entities covered, cut-off, extensions, unclear points, a supporting quote for each | Every quote must appear word for word in the rules. Cut-off must match the API date or be flagged |
 | Entity match | Company name plus up to 10 candidates chosen by code | One candidate ID or `none` | ID must be in the list. I confirm once, then it goes in `registry.yaml` |
-| Filing facts | 8-K extract | Event type, date, one-line summary, quote | Quote must appear in the filing |
-| Narrative | JSON list of facts with IDs | Case for, case against, what would change the view | Numbers appear only as `{{fact_id}}`, filled in by code. Reject any digit typed by the model |
+| Filing facts | 8-K extract | Event type, date, one-line summary, quote | Quote must appear in the filing. The summary may hold no number: the quote carries it |
+| Narrative | JSON list of facts with IDs | Case for, case against, what would change the view | Numbers appear only as `{{fact_id}}`, filled in by code. Reject any number typed by the model, in digits or words. Code decides which side a comparison supports, and rejects a point that rests only on facts for the other side |
 
 Implementation:
-- Use the Anthropic Python SDK with `client.messages.parse(..., output_format=PydanticModel)` and read `response.parsed_output`. Check the stop reason first.
+- Use the Anthropic Python SDK with `client.messages.create(...)` and the Pydantic model's schema in `output_config.format`, then check the answer with the model. Check the stop reason first. (`messages.parse()` was the first plan, but it loses the text and token count of an answer that is cut off or invalid, and those must be logged.)
 - If a check fails: retry Haiku once with the error, then try Sonnet once, then mark that section "not available". Never pass a failed output through.
 - Cache by hash of model + prompt version + input. Rules rarely change, so repeat runs should cost almost nothing.
 - Log tokens and cost per call. Stop if a run passes the cap in `config.yaml` (default $0.10).
@@ -223,10 +224,10 @@ Implementation:
 
 ## 7. The report
 
-**HTML, one page:** headline sentence, the two odds side by side, grade and why, verdict, depth table, contract terms with quotes, case for and against, what is missing.
+**HTML, one page:** headline sentence, the two odds side by side, grade and why, verdict, depth table, contract terms with quotes, case for and against, what is missing. Printed, the odds, verdict, company and case are the first sheet; contract terms, what is missing and sources are the second.
 
 **Excel**, rebuilt from scratch on every run (openpyxl drops charts when it edits an existing file):
-`Summary`, `Inputs`, `Contract`, `CDS` (every trade used and every trade rejected, with reasons), `Credit` (odds by method and recovery), `Company`, `Edge`, `Depth`, `Sensitivity`, `History`, `Sources`.
+`Summary`, `Inputs`, `Contract`, `CDS` (every trade used and every trade rejected, with reasons), `Credit` (odds by method and recovery), `Company`, `Case` (for and against), `Edge`, `Depth`, `Sensitivity`, `History`, `Sources`.
 
 - Live formulas, so changing recovery or T-bill yield updates everything.
 - Style: plain, Arial, black header bar with amber title, very little colour, 1990s terminal feel. Blue text for inputs, black for formulas, green for links between sheets.
@@ -277,6 +278,7 @@ Download 90 days of DTCC credit files. List open Polymarket bankruptcy and defau
 
 **Phase 3. LLM.** Stages 2, 3, 6, 9 plus the evaluation set.
 *Gate 3:* targets in section 6 met, cost per report under $0.02.
+**Passed 27 December 2026.** The numbers are in section 14.
 
 **Phase 4. Logging.** Built before Phase 3, as João asked on 27 December 2026. `cdspoly log` daily. After 60 to 90 days, test whether the gap today predicts the change in Polymarket odds over the next 5 and 20 days. Report sample size and standard errors. Companies hit by the same shock are not independent observations.
 
@@ -401,3 +403,21 @@ Approved by João and run once with the rules in section 8, on the days rebuilt 
 | 8 | The 5-day slope rests on CoreWeave: without it, +0.01. CoreWeave's 68 days are from 26 November to 20 December 2026, five separate periods |
 | 8 | In all eight markets with at least 5 days in the 5-day test, Polymarket fell on average, also where CDS was above it. A general fall looks like moving towards CDS wherever Polymarket is the higher of the two |
 | 9 | Not a no either: the ranges also hold slopes large enough to matter. The test is run again as the live log grows; do not change its rules to get another answer |
+
+### LLM stages (27 December 2026)
+
+Built and measured on 27 December, after João checked the labels in `tests/llm_eval/`. João approved Gate 3 the same day.
+
+| Section | Change or finding |
+|---|---|
+| 6 | `messages.create` with a schema replaces `messages.parse`, for the reason given there |
+| 6 | Contract terms: for each of 12 events the answer is "counts", "does not count" or "unclear", with a quote for the first two |
+| 6 | The case for and against is for YES against NO |
+| 6 | A company picked by Claude is always a doubt for João to settle, never accepted by itself |
+| 6 | Four reports made on 27 December cost $0.002 to $0.006 each, all by Haiku. Southwest's 8-K facts were already saved; they had cost $0.0007 |
+| 6 | The instructions for contract terms were written on nine other contracts and fixed before measuring. Reports on four of the 25 were made after their labels were written; those labels and the instructions were not changed because of them |
+| 6 | **Contract terms: 365 of 370 fields right, 98.6%** (target 95%); 307 of 312 where only one answer is accepted. A second run from scratch gave 362, 97.8%. All answers by Haiku, about $0.0014 a contract |
+| 6 | **Companies: 38 names, no wrong one accepted or picked by Claude** (target none). Code alone offered the Credit Suisse bank for the group, as a doubt for João |
+| 6 | One of the five wrong fields was a mistake in the code: from a quote with two dates it took the deadline instead of the later date, so the warning that later events can count was lost. Corrected after the measurement; the same answers then score 366 and 363 |
+| 6 | Wrong in both runs: the CoreWeave contract also pays when the board approves a bankruptcy filing, and Haiku says an announcement does not count. Most other errors were "unclear" where the rules do settle it |
+| 7 | One A4 sheet would need type too small to read, so a printed page has two. New workbook sheet `Case` |

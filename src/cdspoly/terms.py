@@ -3,8 +3,8 @@ import re
 from dataclasses import dataclass
 from datetime import date, datetime
 
-_MONTHS = "January|February|March|April|May|June|July|August|September|October|November|December"
-_DAY = rf"((?:{_MONTHS}) \d{{1,2}}, \d{{4}})"
+MONTHS = "January|February|March|April|May|June|July|August|September|October|November|December"
+_DAY = rf"((?:{MONTHS}) \d{{1,2}}, \d{{4}})"
 _FLAGS = {
     "ANNOUNCEMENT_COUNTS": r"An announcement will suffice",
     "CAN_BE_EXTENDED": r"extension period",

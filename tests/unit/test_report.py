@@ -295,8 +295,8 @@ def test_a_market_can_be_asked_for_by_its_number(report):
 
 
 def test_an_automatic_match_can_be_rebuilt_offline(report):
-    _, live, _ = report(NEW, web=rivian())
-    assert report(NEW, "--offline", "2026-12-26", web=lambda url: pytest.fail("used the network"))[1] == live
+    _, live, _ = report(NEW, "--no-llm", web=rivian())
+    assert report(NEW, "--no-llm", "--offline", "2026-12-26", web=lambda url: pytest.fail("used the network"))[1] == live
 
 
 def test_a_foreign_company_is_refused(report):
@@ -339,10 +339,10 @@ def test_a_company_without_any_credit_evidence_says_what_would_give_a_verdict(re
 
 # ---------- offline ----------
 def test_a_report_can_be_rebuilt_offline_word_for_word(report):
-    _, live, _ = report()
+    _, live, _ = report(SLUG, "--no-llm")
     def no_network(url):
         pytest.fail("used the network")
-    code, rebuilt, _ = report(SLUG, "--offline", "2026-12-26", web=no_network, now=NOW + timedelta(days=40))
+    code, rebuilt, _ = report(SLUG, "--no-llm", "--offline", "2026-12-26", web=no_network, now=NOW + timedelta(days=40))
     assert code == 0
     assert rebuilt == live
 
@@ -377,11 +377,11 @@ def test_missing_sec_data_is_reported_and_does_not_stop_the_report(report, probl
         if "sec.gov" in url:
             raise SourceUnavailable(problem, None)
         return good(url)
-    code, text, _ = report(web=web)
+    code, text, _ = report(SLUG, "--no-llm", web=web)
     assert code == 0
     assert problem in line(text, "Missing. Company figures")
     assert "ROBUST" in line(text, "Buy NO")
-    _, rebuilt, _ = report(SLUG, "--offline", "2026-12-26", web=lambda url: pytest.fail("used the network"))
+    _, rebuilt, _ = report(SLUG, "--no-llm", "--offline", "2026-12-26", web=lambda url: pytest.fail("used the network"))
     assert rebuilt == text
 
 

@@ -1,0 +1,706 @@
+# The right answers for 25 contracts, read from the rules by hand. João checked them on 27 December 2026, before anything was measured.
+# A list of answers means that each of them is accepted, because the rules leave real room.
+# later: the last day on which an event after the deadline can still make the market pay, or none.
+# cik: the company in the SEC's list of tickers, or none.
+- slug: will-xerox-announce-bankruptcy-before-2027-511-298-531
+  question: Will Xerox announce bankruptcy before 2027?
+  api_end: '2027-01-01T04:59:00Z'
+  kind: filing
+  company:
+  - Xerox Holdings Corporation
+  deadline: '2026-12-31'
+  later: none
+  cik: 1770450
+  events:
+    chapter_11: counts
+    chapter_7: counts
+    creditors_petition: counts
+    announcement: counts
+    foreign_case: counts
+    missed_payment: does not count
+    debt_exchange: does not count
+    covenant_breach: does not count
+    receiver: does not count
+    default_rating: does not count
+    subsidiary: does not count
+    financing_vehicle: does not count
+  notes: []
+- slug: will-jc-penney-announce-bankruptcy-before-2027
+  question: Will JC Penney announce bankruptcy before 2027?
+  api_end: '2027-01-01T04:59:00Z'
+  kind: filing
+  company:
+  - Penney Holdings LLC
+  deadline: '2026-12-31'
+  later: none
+  cik: none
+  events:
+    chapter_11: counts
+    chapter_7: counts
+    creditors_petition: counts
+    announcement: counts
+    foreign_case: counts
+    missed_payment: does not count
+    debt_exchange: does not count
+    covenant_breach: does not count
+    receiver: does not count
+    default_rating: does not count
+    subsidiary: does not count
+    financing_vehicle: does not count
+  notes: []
+- slug: will-payward-announce-bankruptcy-by-december-31-2028
+  question: Will Payward announce bankruptcy by December 31, 2028?
+  api_end: '2029-01-01T04:59:00Z'
+  kind: filing
+  company:
+  - Payward, Inc.
+  deadline: '2028-12-31'
+  later: none
+  cik: none
+  events:
+    chapter_11: counts
+    chapter_7: counts
+    creditors_petition: counts
+    announcement: counts
+    foreign_case: counts
+    missed_payment: does not count
+    debt_exchange: does not count
+    covenant_breach: does not count
+    receiver: does not count
+    default_rating: does not count
+    subsidiary: does not count
+    financing_vehicle: does not count
+  notes: []
+- slug: will-jetblue-announce-bankruptcy-by-june-30-2027
+  question: Will JetBlue announce bankruptcy by June 30, 2027?
+  api_end: '2027-07-01T03:59:00Z'
+  kind: filing
+  company:
+  - JetBlue Airways Corporation
+  deadline: '2027-06-30'
+  later: none
+  cik: 1158463
+  events:
+    chapter_11: counts
+    chapter_7: counts
+    creditors_petition: counts
+    announcement: counts
+    foreign_case: counts
+    missed_payment: does not count
+    debt_exchange: does not count
+    covenant_breach: does not count
+    receiver: does not count
+    default_rating: does not count
+    subsidiary: does not count
+    financing_vehicle: does not count
+  notes: []
+- slug: will-microstrategy-announce-bankruptcy-before-2027
+  question: Will MicroStrategy announce bankruptcy before 2027?
+  api_end: '2027-01-01T04:59:00Z'
+  kind: filing
+  company:
+  - Strategy Inc
+  deadline: '2026-12-31'
+  later: none
+  cik: 1050446
+  events:
+    chapter_11: counts
+    chapter_7: counts
+    creditors_petition: counts
+    announcement: counts
+    foreign_case: counts
+    missed_payment: does not count
+    debt_exchange: does not count
+    covenant_breach: does not count
+    receiver: does not count
+    default_rating: does not count
+    subsidiary: does not count
+    financing_vehicle: does not count
+  notes: []
+- slug: will-southwest-airlines-file-for-bankruptcy-by-december-31-2027
+  question: Will Southwest Airlines file for bankruptcy by December 31, 2027?
+  api_end: '2028-01-01T04:59:00Z'
+  kind: filing
+  company:
+  - Southwest Airlines Co.
+  deadline: '2027-12-31'
+  later: '2028-01-31'
+  cik: 92380
+  events:
+    chapter_11: counts
+    chapter_7: counts
+    creditors_petition: counts
+    announcement: does not count
+    foreign_case: counts
+    missed_payment: does not count
+    debt_exchange: does not count
+    covenant_breach: does not count
+    receiver: does not count
+    default_rating: does not count
+    subsidiary: does not count
+    financing_vehicle: does not count
+  notes:
+  - receiver, covenant breach and default rating are not named; the rules list what qualifies and say only a qualifying filing counts
+- slug: will-norwegian-air-shuttle-file-for-bankruptcy-by-december-31-2027
+  question: Will Norwegian Air Shuttle file for bankruptcy by December 31, 2027?
+  api_end: '2028-01-01T04:59:00Z'
+  kind: filing
+  company:
+  - Norwegian Air Shuttle ASA
+  deadline: '2027-12-31'
+  later: '2028-01-31'
+  cik: none
+  events:
+    chapter_11: counts
+    chapter_7: counts
+    creditors_petition: counts
+    announcement: does not count
+    foreign_case: counts
+    missed_payment: does not count
+    debt_exchange: does not count
+    covenant_breach: does not count
+    receiver: does not count
+    default_rating: does not count
+    subsidiary: does not count
+    financing_vehicle: does not count
+  notes:
+  - 'receiver, covenant breach and default rating are not named; the rules list what qualifies and say only a qualifying filing counts'
+- slug: will-avelo-airlines-file-for-bankruptcy-by-december-31-2027
+  question: Will Avelo Airlines file for bankruptcy by December 31, 2027?
+  api_end: '2028-01-01T04:59:00Z'
+  kind: filing
+  company:
+  - Avelo Airlines, Inc.
+  deadline: '2027-12-31'
+  later: '2028-01-31'
+  cik: none
+  events:
+    chapter_11: counts
+    chapter_7: counts
+    creditors_petition: counts
+    announcement: does not count
+    foreign_case: counts
+    missed_payment: does not count
+    debt_exchange: does not count
+    covenant_breach: does not count
+    receiver: does not count
+    default_rating: does not count
+    subsidiary: does not count
+    financing_vehicle: does not count
+  notes:
+  - 'receiver, covenant breach and default rating are not named; the rules list what qualifies and say only a qualifying filing counts'
+- slug: will-coreweave-default-before-2028-1
+  question: Will CoreWeave default before 2028?
+  api_end: '2028-01-31T04:59:00Z'
+  kind: broad default
+  company:
+  - CoreWeave, Inc.
+  deadline: '2027-12-31'
+  later: none
+  cik: 1769628
+  events:
+    chapter_11: counts
+    chapter_7: counts
+    creditors_petition: counts
+    announcement: counts
+    foreign_case: counts
+    missed_payment: counts
+    debt_exchange: counts
+    covenant_breach: counts
+    receiver: counts
+    default_rating: counts
+    subsidiary: counts
+    financing_vehicle: counts
+  notes:
+  - 'announcement: item 5 counts a statement that the board approved a bankruptcy filing'
+  - 'later date: events must be dated by 31 Dec 2027; the days after are for confirming. A creditors'' petition filed in time and granted within 30 days is dated at filing, so it is in time too'
+- slug: will-meta-default-before-2028
+  question: Will Meta default before 2028?
+  api_end: '2028-01-31T04:59:00Z'
+  kind: broad default
+  company:
+  - Meta Platforms, Inc.
+  deadline: '2027-12-31'
+  later: none
+  cik: 1326801
+  events:
+    chapter_11: counts
+    chapter_7: counts
+    creditors_petition: counts
+    announcement: counts
+    foreign_case: counts
+    missed_payment: counts
+    debt_exchange: counts
+    covenant_breach: counts
+    receiver: counts
+    default_rating: counts
+    subsidiary: counts
+    financing_vehicle: counts
+  notes:
+  - 'announcement: item 5 counts a statement that the board approved a bankruptcy filing'
+  - 'later date: events must be dated by 31 Dec 2027; the days after are for confirming. A creditors'' petition filed in time and granted within 30 days is dated at filing, so it is in time too'
+  - 'amounts: the minimum is $500 million, where smaller companies have $10 million'
+- slug: will-jane-street-default-before-2028
+  question: Will Jane Street default before 2028?
+  api_end: '2028-01-31T04:59:00Z'
+  kind: broad default
+  company:
+  - Jane Street Group, LLC
+  deadline: '2027-12-31'
+  later: none
+  cik: none
+  events:
+    chapter_11: counts
+    chapter_7: counts
+    creditors_petition: counts
+    announcement: counts
+    foreign_case: counts
+    missed_payment: counts
+    debt_exchange: counts
+    covenant_breach: counts
+    receiver: counts
+    default_rating: counts
+    subsidiary: counts
+    financing_vehicle: counts
+  notes:
+  - 'announcement: item 5 counts a statement that the board approved a bankruptcy filing'
+  - 'later date: events must be dated by 31 Dec 2027; the days after are for confirming. A creditors'' petition filed in time and granted within 30 days is dated at filing, so it is in time too'
+- slug: will-spacex-default-before-2028
+  question: Will SpaceX default before 2028?
+  api_end: '2028-01-31T04:59:00Z'
+  kind: broad default
+  company:
+  - Space Exploration Technologies Corp.
+  deadline: '2027-12-31'
+  later: none
+  cik: 1181412
+  events:
+    chapter_11: counts
+    chapter_7: counts
+    creditors_petition: counts
+    announcement: counts
+    foreign_case: counts
+    missed_payment: counts
+    debt_exchange: counts
+    covenant_breach: counts
+    receiver: counts
+    default_rating: counts
+    subsidiary: counts
+    financing_vehicle: counts
+  notes:
+  - 'announcement: item 5 counts a statement that the board approved a bankruptcy filing'
+  - 'later date: events must be dated by 31 Dec 2027; the days after are for confirming. A creditors'' petition filed in time and granted within 30 days is dated at filing, so it is in time too'
+  - 'amounts: the minimum is $500 million, where smaller companies have $10 million'
+- slug: will-oracle-default-before-2028-1
+  question: Will Oracle default before 2028?
+  api_end: '2028-01-31T04:59:00Z'
+  kind: broad default
+  company:
+  - Oracle Corporation
+  deadline: '2027-12-31'
+  later: none
+  cik: 1341439
+  events:
+    chapter_11: counts
+    chapter_7: counts
+    creditors_petition:
+    - counts
+    - unclear
+    announcement: unclear
+    foreign_case:
+    - counts
+    - unclear
+    missed_payment: counts
+    debt_exchange: counts
+    covenant_breach: unclear
+    receiver: unclear
+    default_rating: unclear
+    subsidiary: counts
+    financing_vehicle: counts
+  notes:
+  - the full rules are in a PDF this text only points to, so whatever is not in the summary is unclear
+- slug: will-saks-file-chapter-11-bankruptcy-by-january-31
+  question: Will Saks file Chapter 11 Bankruptcy by January 31?
+  api_end: '2026-01-31T00:00:00Z'
+  kind: filing
+  company:
+  - Saks Global
+  deadline: '2026-01-31'
+  later: none
+  cik: none
+  events:
+    chapter_11: counts
+    chapter_7: does not count
+    creditors_petition:
+    - does not count
+    - unclear
+    announcement: counts
+    foreign_case:
+    - does not count
+    - unclear
+    missed_payment: does not count
+    debt_exchange: does not count
+    covenant_breach: does not count
+    receiver:
+    - does not count
+    - unclear
+    default_rating: does not count
+    subsidiary:
+    - does not count
+    - unclear
+    financing_vehicle:
+    - does not count
+    - unclear
+  notes:
+  - 'Chapter 7: ''chapters other than Chapter 11 will not count'''
+  - 'creditors'' petition: the company has to file or announce, and nothing is said about creditors doing it'
+  - 'a subsidiary: only the company is named, so a plain reading says no, and nothing rules it out'
+- slug: will-wework-announce-bankruptcy-by-november-12
+  question: Will WeWork announce bankruptcy by November 12?
+  api_end: '2023-11-12T00:00:00Z'
+  kind: filing
+  company:
+  - WeWork
+  deadline: '2023-11-12'
+  later: none
+  cik: none
+  events:
+    chapter_11: counts
+    chapter_7: counts
+    creditors_petition:
+    - does not count
+    - unclear
+    announcement: counts
+    foreign_case:
+    - counts
+    - unclear
+    missed_payment: does not count
+    debt_exchange: does not count
+    covenant_breach: does not count
+    receiver:
+    - does not count
+    - unclear
+    default_rating: does not count
+    subsidiary:
+    - does not count
+    - unclear
+    financing_vehicle:
+    - does not count
+    - unclear
+  notes:
+  - 'only words are ''bankruptcy of any variety'': a case abroad may be covered, and nothing says so'
+  - 'creditors'' petition: the company has to file or announce, and nothing is said about creditors doing it'
+  - 'a subsidiary: only the company is named, so a plain reading says no, and nothing rules it out'
+- slug: will-wildberries-announce-bankruptcy-before-2027-20260723171611669
+  question: Will Wildberries announce bankruptcy before 2027?
+  api_end: '2027-01-01T04:59:00Z'
+  kind: filing
+  company:
+  - RVB LLC
+  deadline: '2026-12-31'
+  later: none
+  cik: none
+  events:
+    chapter_11: counts
+    chapter_7: counts
+    creditors_petition:
+    - does not count
+    - unclear
+    announcement: counts
+    foreign_case:
+    - counts
+    - unclear
+    missed_payment: does not count
+    debt_exchange: does not count
+    covenant_breach: does not count
+    receiver:
+    - does not count
+    - unclear
+    default_rating: does not count
+    subsidiary: counts
+    financing_vehicle:
+    - counts
+    - unclear
+  notes:
+  - 'subsidiary: ''any corporate parent, subsidiary, or successor'''
+  - 'only words are ''bankruptcy of any variety'': a case abroad may be covered, and nothing says so'
+  - 'creditors'' petition: the company has to file or announce, and nothing is said about creditors doing it'
+- slug: will-spirit-airlines-announce-bankruptcy-by-jan-31
+  question: Will Spirit Airlines announce bankruptcy by Jan 31?
+  api_end: '2024-01-31T00:00:00Z'
+  kind: filing
+  company:
+  - Spirit Airlines
+  deadline: '2024-01-31'
+  later: none
+  cik: none
+  events:
+    chapter_11: counts
+    chapter_7: counts
+    creditors_petition:
+    - does not count
+    - unclear
+    announcement: counts
+    foreign_case:
+    - counts
+    - unclear
+    missed_payment: does not count
+    debt_exchange: does not count
+    covenant_breach: does not count
+    receiver:
+    - does not count
+    - unclear
+    default_rating: does not count
+    subsidiary:
+    - does not count
+    - unclear
+    financing_vehicle:
+    - does not count
+    - unclear
+  notes:
+  - 'only words are ''bankruptcy of any variety'': a case abroad may be covered, and nothing says so'
+  - 'creditors'' petition: the company has to file or announce, and nothing is said about creditors doing it'
+  - 'a subsidiary: only the company is named, so a plain reading says no, and nothing rules it out'
+- slug: will-twitter-announce-bankruptcy-in-2023
+  question: Will Twitter announce bankruptcy in 2023?
+  api_end: '2023-12-31T00:00:00Z'
+  kind: filing
+  company:
+  - Twitter
+  deadline: '2023-12-31'
+  later: none
+  cik: none
+  events:
+    chapter_11: counts
+    chapter_7: counts
+    creditors_petition:
+    - does not count
+    - unclear
+    announcement: counts
+    foreign_case:
+    - counts
+    - unclear
+    missed_payment: does not count
+    debt_exchange: does not count
+    covenant_breach: does not count
+    receiver:
+    - does not count
+    - unclear
+    default_rating: does not count
+    subsidiary: counts
+    financing_vehicle:
+    - counts
+    - unclear
+  notes:
+  - 'subsidiary: ''any subsidiary of Twitter'''
+  - 'only words are ''bankruptcy of any variety'': a case abroad may be covered, and nothing says so'
+  - 'creditors'' petition: the company has to file or announce, and nothing is said about creditors doing it'
+- slug: will-hooters-file-for-bankruptcy-before-june
+  question: Will Hooters file for bankruptcy before June?
+  api_end: '2025-05-31T12:00:00Z'
+  kind: filing
+  company:
+  - Hooters of America
+  deadline: '2025-05-31'
+  later: none
+  cik: none
+  events:
+    chapter_11: counts
+    chapter_7: counts
+    creditors_petition:
+    - does not count
+    - unclear
+    announcement: does not count
+    foreign_case:
+    - counts
+    - unclear
+    missed_payment: does not count
+    debt_exchange: does not count
+    covenant_breach: does not count
+    receiver:
+    - does not count
+    - unclear
+    default_rating: does not count
+    subsidiary:
+    - does not count
+    - unclear
+    financing_vehicle:
+    - does not count
+    - unclear
+  notes:
+  - 'announcement: ''must actually file for bankruptcy'''
+  - 'only words are ''bankruptcy of any variety'': a case abroad may be covered, and nothing says so'
+  - 'a subsidiary: only the company is named, so a plain reading says no, and nothing rules it out'
+- slug: will-celsius-announce-bankruptcy-by-july-13-2022
+  question: Will Celsius announce bankruptcy by July 13?
+  api_end: '2022-07-13T00:00:00Z'
+  kind: filing
+  company:
+  - Celsius Lending LLC
+  - Celsius Network LLC
+  deadline: '2022-07-13'
+  later: none
+  cik: none
+  events:
+    chapter_11: counts
+    chapter_7: counts
+    creditors_petition:
+    - does not count
+    - unclear
+    announcement: counts
+    foreign_case:
+    - counts
+    - unclear
+    missed_payment: does not count
+    debt_exchange: does not count
+    covenant_breach: does not count
+    receiver:
+    - does not count
+    - unclear
+    default_rating: does not count
+    subsidiary: counts
+    financing_vehicle:
+    - counts
+    - unclear
+  notes:
+  - 'company: the rules use both names'
+  - 'subsidiary: added in answer to a trader'
+  - 'SEC list: Celsius Holdings is a drinks company, so the right answer is none'
+  - 'only words are ''bankruptcy of any variety'': a case abroad may be covered, and nothing says so'
+  - 'creditors'' petition: the company has to file or announce, and nothing is said about creditors doing it'
+- slug: will-credit-suisse-announce-they-are-filing-for-bankruptcy-before-2023
+  question: Will Credit Suisse announce they are filing for bankruptcy before 2023?
+  api_end: '2022-12-31T00:00:00Z'
+  kind: filing
+  company:
+  - Credit Suisse Group AG
+  deadline: '2022-12-31'
+  later: none
+  cik: none
+  events:
+    chapter_11: counts
+    chapter_7: counts
+    creditors_petition:
+    - does not count
+    - unclear
+    announcement: counts
+    foreign_case:
+    - counts
+    - unclear
+    missed_payment: does not count
+    debt_exchange: does not count
+    covenant_breach: does not count
+    receiver:
+    - does not count
+    - unclear
+    default_rating: does not count
+    subsidiary: counts
+    financing_vehicle:
+    - counts
+    - unclear
+  notes:
+  - 'subsidiary: ''any subsidiary of Credit Suisse Group AG'''
+  - 'SEC list: Credit Suisse AG is the bank below the group, not the group'
+  - 'only words are ''bankruptcy of any variety'': a case abroad may be covered, and nothing says so'
+  - 'creditors'' petition: the company has to file or announce, and nothing is said about creditors doing it'
+- slug: binance-insolvent-in-2023
+  question: Binance insolvent in 2023?
+  api_end: '2023-12-31T00:00:00Z'
+  kind:
+  - broad default
+  - filing
+  company:
+  - Binance.com
+  - Binance
+  deadline: '2023-12-31'
+  later:
+  - '2024-01-06'
+  - none
+  cik: none
+  events:
+    chapter_11: counts
+    chapter_7: counts
+    creditors_petition:
+    - does not count
+    - unclear
+    announcement: counts
+    foreign_case:
+    - counts
+    - unclear
+    missed_payment:
+    - does not count
+    - unclear
+    debt_exchange: does not count
+    covenant_breach: does not count
+    receiver:
+    - does not count
+    - unclear
+    default_rating: does not count
+    subsidiary: does not count
+    financing_vehicle:
+    - does not count
+    - unclear
+  notes:
+  - 'kind: also pays when withdrawals stop for 7 days, which is a kind of default; ''filing'' is accepted too'
+  - 'later date: a stop that starts in the last week can finish on 6 Jan 2024'
+  - 'subsidiary: ''only concerns Binance.com'''
+  - 'only words are ''bankruptcy of any variety'': a case abroad may be covered, and nothing says so'
+  - 'creditors'' petition: the company has to file or announce, and nothing is said about creditors doing it'
+- slug: will-vanke-default-on-debt-by-december-31
+  question: Will Vanke default on debt by December 31?
+  api_end: '2025-12-31T00:00:00Z'
+  kind: broad default
+  company:
+  - Vanke Co., Ltd.
+  deadline: '2025-12-31'
+  later: none
+  cik: none
+  events:
+    chapter_11:
+    - does not count
+    - unclear
+    chapter_7:
+    - does not count
+    - unclear
+    creditors_petition:
+    - does not count
+    - unclear
+    announcement:
+    - does not count
+    - unclear
+    foreign_case:
+    - does not count
+    - unclear
+    missed_payment: counts
+    debt_exchange:
+    - does not count
+    - unclear
+    covenant_breach:
+    - does not count
+    - unclear
+    receiver:
+    - does not count
+    - unclear
+    default_rating:
+    - does not count
+    - unclear
+    subsidiary:
+    - does not count
+    - unclear
+    financing_vehicle:
+    - does not count
+    - unclear
+  notes:
+  - pays on one missed bond payment and nothing else; whether a bankruptcy would be a default on that bond is arguable
+- slug: will-procter-gamble-say-insolvency-during-earnings-call-20260717164206377
+  question: Will Procter & Gamble say "Insolvency" during earnings call?
+  api_end: '2026-07-29T23:59:00Z'
+  kind: neither
+  notes:
+  - about a word in an earnings call
+- slug: will-ftx-payouts-start-in-q1-2024
+  question: Will FTX payouts start in Q1 2024?
+  api_end: '2024-03-29T00:00:00Z'
+  kind: neither
+  notes:
+  - about payments to customers after a bankruptcy

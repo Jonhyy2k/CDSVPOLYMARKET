@@ -4,6 +4,10 @@ from dataclasses import dataclass, replace
 from . import identify, names
 from .compare import costs, depth
 from .compare.verdict import Verdict, contract_odds, judge
+from .facts import facts_of
+from .llm.checks import latest_date, read_date
+from .llm.client import Settings
+from .llm.reader import Reader
 from .manual import Manual
 from .model import fallback
 from .model.fallback import Method
@@ -38,6 +42,7 @@ class Config:
     default_rates: dict             # rating bucket -> odds within (1 year, 2 years)
     default_rates_source: str
     indices: dict                   # rating bucket -> FRED series
+    llm: Settings
 
 
 @dataclass(frozen=True)
@@ -76,6 +81,9 @@ class Result:
     sides: tuple
     warnings: list                  # (flag, sentence)
     missing: list                   # sentences
+    contract: object = None         # an Answer holding Claude's reading of the rules, or None
+    events: tuple = ()              # facts Claude found in recent 8-Ks
+    case: object = None             # the case for and against, or None
 
     @property
     def used(self):
@@ -94,7 +102,8 @@ def load_config(path):
     return Config(base=base, recoveries=levels, ratios={k: tuple(v) for k, v in c["filing_share"].items()}, limits=Limits(**c["trades"]),
                   sizes=tuple(c["orders"]["sizes"]), round_trip=c["orders"]["round_trip"],
                   default_rates={k: tuple(v) for k, v in c["ratings"]["default_rates"].items()}, default_rates_source=c["ratings"]["source"],
-                  indices=c["ratings"]["indices"])
+                  indices=c["ratings"]["indices"],
+                  llm=Settings(c["llm"]["model"], c["llm"]["fallback"], c["llm"]["cap"], c["llm"]["longest"], {model: tuple(p) for model, p in c["llm"]["prices"].items()}))
 
 
 @dataclass(frozen=True)
@@ -124,27 +133,49 @@ def with_company(entry, company, registry):
     return replace(entry, company=replace(company, key=f"{company.key}-{company.cik or len(taken)}") if company.key in taken else company)
 
 
-def _propose(market, terms, registry, raw):
+def _kind_doubts(terms, contract):
+    """Reasons a person has to decide whether this is a credit market, and of which kind."""
+    if contract is None or contract.value.kind == terms.kind:
+        return ()
+    if terms.kind is None:
+        return (f"only Claude reads this as a market about a company's {'bankruptcy' if contract.value.kind == 'filing' else 'default'}; the usual words are not in it",)
+    if contract.value.kind == "neither":
+        return ("Claude reads this market as not being about a company's bankruptcy or default",)
+    return (f"the words in the rules point to a {terms.kind} contract, and Claude reads it as {contract.value.kind}",)
+
+
+def _quoted_cutoff(market, contract):
+    return read_date(contract.value.deadline, market.api_end) if contract and contract.value.kind != "neither" else None
+
+
+def _propose(market, terms, registry, raw, contract, reader):
     if listed := registry.get(market.slug):
         return Proposal(listed, True)
     named = identify.named(market.question, market.rules)
     if named.several:
         raise Refused(f"Refused: this market covers several companies, and a report compares one.\n  {market.question}")
     match = identify.match(named, sec_page(raw))
-    entry = with_company(Entry(match.company, terms.kind, terms.cutoff or market.api_end, False), match.company, registry)
-    return Proposal(entry, False, match.how, () if entry.company is not match.company and entry.company.us else match.doubts)
+    if match.company.cik is None and named.short:
+        match = reader.company(market, named, sec_page(raw)) or match
+    read = _quoted_cutoff(market, contract)
+    entry = with_company(Entry(match.company, terms.kind or contract.value.kind, terms.cutoff or read or market.api_end, False), match.company, registry)
+    picked = reader.claude is not None and match.how.startswith("Claude")
+    doubts = () if entry.company is not match.company and entry.company.us and not picked else match.doubts
+    if read and terms.cutoff and read != terms.cutoff:
+        doubts += (f"the cut-off reads as {terms.cutoff:%d %b %Y} by keyword and as {read:%d %b %Y} in the words Claude quotes",)
+    return Proposal(entry, False, match.how, doubts + _kind_doubts(terms, contract))
 
 
 def automatic(market, proposal, found_as):
     """With nobody to ask: the registry's entry, or a match that leaves no doubt."""
     if proposal.listed or not proposal.doubts:
         return proposal.entry
-    raise Refused("Refused: it is not certain which company this market is about.\n" + "".join(f"  - {d}\n" for d in proposal.doubts)
-                  + "Run `python run.py` with this market and confirm the company once.")
+    raise Refused("Refused: it is not certain what this market is about.\n" + "".join(f"  - {d}\n" for d in proposal.doubts)
+                  + "Run `python run.py` with this market and confirm it once.")
 
 
-def _check_market(market, terms):
-    if terms.kind is None:
+def _check_market(market, terms, contract):
+    if terms.kind is None and (contract is None or contract.value.kind == "neither"):
         raise Refused(f"Refused: this market is not about a company's bankruptcy or default.\n  {market.question}")
     if market.closed:
         raise Finished(f"Refused: this market is closed.\n  {market.question}")
@@ -157,17 +188,22 @@ def check_entry(entry, asof):
         raise Finished(f"Refused: the cut-off was {entry.cutoff:%d %b %Y}, so there is no time left to price.")
 
 
-def _warnings(market, terms, entry, proposal):
+def _warnings(market, terms, entry, proposal, contract):
     found = []
     if not entry.confirmed:
         found.append(("NOT_CONFIRMED", "you have not yet confirmed this market's company, kind and cut-off in registry.yaml" if proposal.listed
                       else f"the company was matched automatically: {proposal.how}. Run run.py with this market to confirm it once"))
-    if terms.kind != entry.kind:
+    if terms.kind and terms.kind != entry.kind:
         found.append(("KIND_DIFFERS_FROM_RULES", f"registry says {entry.kind}, the rules read as {terms.kind}"))
-    if terms.cutoff is None:
+    if contract and contract.value.kind != entry.kind:
+        found.append(("KIND_DIFFERS_FROM_RULES", f"the report uses {entry.kind}, and Claude reads the rules as {'something else' if contract.value.kind == 'neither' else contract.value.kind}"))
+    read = _quoted_cutoff(market, contract)
+    if terms.cutoff is None and read is None:
         found.append(("CUTOFF_NOT_FOUND_IN_RULES", f"using {entry.cutoff:%d %b %Y}, " + ("from the registry" if proposal.listed else "Polymarket's end date")))
-    elif terms.cutoff != entry.cutoff:
-        found.append(("CUTOFF_DIFFERS_FROM_RULES", f"registry says {entry.cutoff:%d %b %Y}, the rules say {terms.cutoff:%d %b %Y}"))
+    for cutoff in dict.fromkeys(c for c in (terms.cutoff, read) if c and c != entry.cutoff):
+        found.append(("CUTOFF_DIFFERS_FROM_RULES", f"the report uses {entry.cutoff:%d %b %Y}, the rules say {cutoff:%d %b %Y}"))
+    if contract and contract.value.later.answer == "yes" and (later := latest_date(contract.value.later.quote, market.api_end)) and later > entry.cutoff:
+        found.append(("LATER_EVENTS_CAN_COUNT", f"some events up to {later:%d %b %Y} can still count, and the odds here stop at the cut-off: “{contract.value.later.quote}”"))
     if market.api_end != entry.cutoff:
         found.append(("API_END_DATE_DIFFERS", f"Polymarket's end date is {market.api_end:%d %b %Y}; the report uses {entry.cutoff:%d %b %Y}"))
     return found
@@ -220,14 +256,16 @@ def read_reports(raw, asof, days):
     return reports, dtcc.shared_payments(reports), sources, missing
 
 
-def run(reference, config, registry, raw, manual={}, decide=automatic, read_reports=read_reports, with_filings=True):
+def run(reference, config, registry, raw, manual={}, decide=automatic, read_reports=read_reports, with_filings=True, claude=None):
     """`decide(market, proposal, found_as)` returns the entry to use, or raises Refused. `found_as(company)` gives the names DTCC uses for it.
-    The daily log passes a `read_reports` that remembers, and leaves out the company's filings, which stay available at the SEC."""
+    The daily log passes a `read_reports` that remembers, and leaves out Claude and the company's filings, which stay available at the SEC."""
     market = polymarket.find_market(lambda url, name: raw.get("polymarket", name, url, starts=polymarket.JSON), reference)
     asof = market.source.retrieved_at.astimezone(EASTERN).date()
     terms = read_terms(market.question, market.rules)
-    _check_market(market, terms)
-    proposal = _propose(market, terms, registry, raw)
+    reader = Reader(claude, market)
+    contract = reader.contract(market)
+    _check_market(market, terms, contract)
+    proposal = _propose(market, terms, registry, raw, contract, reader)
     check_entry(proposal.entry, asof)
     reports, shared, sources, missing = read_reports(raw, asof, config.limits.oldest_days)
     entry = decide(market, proposal, lambda company: dtcc.found_as(reports, company))
@@ -245,8 +283,13 @@ def run(reference, config, registry, raw, manual={}, decide=automatic, read_repo
     from_cds = fallback.cds_method(est)
     methods = ([from_cds] if from_cds else []) + others
     company, unfiled = edgar.load(raw, entry.company, asof) if with_filings else (None, ["Company figures: not read for the daily log"])
+    page = lambda f: raw.get("sec", f"8k_{f.accession}.htm", f.url, final=True, keep_failure=True)[0]
+    events = reader.filings([f for f in (company and company.filings) or [] if f.watch], page)
     ratios = config.ratios[entry.kind]
     sides = tuple(_side(name, book, market.fee_rate, growth, methods[0] if methods else None, ratios, config) for name in ("NO", "YES"))
-    return Result(config=config, entry=entry, market=market, terms=terms, book=book, asof=asof, years=years, tbill=tbill, tbill_day=tbill_day,
+    result = Result(config=config, entry=entry, market=market, terms=terms, book=book, asof=asof, years=years, tbill=tbill, tbill_day=tbill_day,
                   tbill_source=tbill_source, growth=growth, trades=trades, dtcc_sources=sources, dtcc_missing=missing, dtcc_names=dtcc.found_as(reports, entry.company), estimate=est,
-                  methods=methods, company=company, index_source=index_source, sides=sides, warnings=_warnings(market, terms, entry, proposal), missing=gaps + unfiled)
+                  methods=methods, company=company, index_source=index_source, sides=sides, warnings=_warnings(market, terms, entry, proposal, contract), missing=gaps + unfiled,
+                  contract=contract, events=tuple(events))
+    case = reader.case(facts_of(result)) if claude else None
+    return replace(result, case=case, missing=result.missing + reader.missing)

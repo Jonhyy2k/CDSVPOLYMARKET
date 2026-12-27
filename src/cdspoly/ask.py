@@ -93,16 +93,16 @@ def confirm_listed(home, read):
     print("Nothing changed.")
 
 
-def _one(text, home, read, fetch, clock, show_page):
+def _one(text, home, read, fetch, clock, show_page, claude):
     raw = open_raw(home, clock().date(), False, fetch, clock)
     decide = _confirm(home / "registry.yaml", raw, read)
     print("Reading the market, the CDS trades and the filings. The first run of a day takes longer.")
     try:
         try:
-            page = produce(text, home, raw, decide)
+            page = produce(text, home, raw, decide, **claude)
         except ChooseMarket as several:
             slug = _choose(several.options, read)
-            page = slug and produce(slug, home, raw, decide)
+            page = slug and produce(slug, home, raw, decide, **claude)
     except PROBLEMS as problem:
         print(f"\n{problem}")
         return
@@ -117,7 +117,7 @@ def log_state(home, now):
         print(f"Note: the daily log last ran for {last:%d %b %Y}. See data/log.txt, or run it now with .venv\\Scripts\\cdspoly log\n")
 
 
-def main(arguments, home=HOME, read=input, fetch=None, clock=lambda: datetime.now(timezone.utc), show_page=None):
+def main(arguments, home=HOME, read=input, fetch=None, clock=lambda: datetime.now(timezone.utc), show_page=None, **claude):
     safe_output()
     if show_page is None:
         import webbrowser
@@ -128,11 +128,11 @@ def main(arguments, home=HOME, read=input, fetch=None, clock=lambda: datetime.no
             return 0
         log_state(home, clock())
         if arguments:
-            _one(" ".join(arguments), home, read, fetch, clock, show_page)
+            _one(" ".join(arguments), home, read, fetch, clock, show_page, claude)
             return 0
         print("Compares a Polymarket bankruptcy or default market with credit markets. It only reads; it never trades.")
         while text := read("\nMarket address, ID or slug (Enter to stop): ").strip():
-            _one(text, home, read, fetch, clock, show_page)
+            _one(text, home, read, fetch, clock, show_page, claude)
     except (EOFError, KeyboardInterrupt):
         print()
     return 0

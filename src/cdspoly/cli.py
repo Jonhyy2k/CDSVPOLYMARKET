@@ -1,11 +1,13 @@
 """Command line: cdspoly report <market address, slug or ID>. run.py in the project folder asks for the market instead."""
 import argparse
+import os
 import sys
 from datetime import date, datetime, timezone
 from functools import partial
 from pathlib import Path
 
 from .http import SourceUnavailable, download, read_contact
+from .llm.client import Claude
 from .log import log, write_line
 from .manual import ManualError, load_manual
 from .pipeline import ConfigError, automatic, load_config, run
@@ -31,12 +33,14 @@ def open_raw(home, day, offline, fetch, clock, once=False):
     return Raw(home / "data" / "raw", day, offline=offline, fetch=fetch or partial(download, contact=read_contact(home)), clock=clock, once=once)
 
 
-def produce(reference, home, raw, decide=automatic):
-    """Make one report: print it, remember it, write its files. Returns the page, or None if the workbook could not be written."""
+def produce(reference, home, raw, decide=automatic, use_claude=True, **claude):
+    """Make one report: print it, remember it, write its files. Returns the page, or None if the workbook could not be written.
+    `claude` can hold another `key` or `connect`, for tests."""
     registry = load_registry(home / "registry.yaml")
     manual = load_manual(home / "manual_inputs.yaml", {e.company.key for e in registry.values()})
-    result = run(reference, load_config(home / "config.yaml"), registry, raw, manual, decide)
-    history = History(home / "data" / "cdspoly.sqlite")
+    config, history = load_config(home / "config.yaml"), History(home / "data" / "cdspoly.sqlite")
+    asked = Claude(config.llm, history, **{"key": os.environ.get("ANTHROPIC_API_KEY")} | claude, offline=raw.offline, clock=raw.clock) if use_claude else None
+    result = run(reference, config, registry, raw, manual, decide, claude=asked)
     if not raw.offline:                             # a rebuild is not a new observation
         history.save(result)
     print(render(result), end="")
@@ -50,15 +54,17 @@ def produce(reference, home, raw, decide=automatic):
         print(f"Could not write {workbook}. Close it in Excel and run again.", file=sys.stderr)
         return None
     print(f"\nPage:     {page}\nWorkbook: {workbook}")
+    if asked:
+        print(f"Claude cost ${asked.spent:.4f}", file=sys.stderr)      # not part of the report, which a rebuild repeats word for word
     return page
 
 
-def main(argv=None, home=HOME, fetch=None, clock=lambda: datetime.now(timezone.utc)):
+def main(argv=None, home=HOME, fetch=None, clock=lambda: datetime.now(timezone.utc), **claude):
     parser = argparse.ArgumentParser(prog="cdspoly", description="Compares Polymarket bankruptcy and default odds with odds implied by CDS trades. Read-only.")
     commands = parser.add_subparsers(dest="command", required=True)
     report = commands.add_parser("report", help="report on one market")
     report.add_argument("market", help="market address, slug or ID")
-    report.add_argument("--no-llm", action="store_true", help="keyword flags only; always on until the LLM stages are built")
+    report.add_argument("--no-llm", action="store_true", help="do not ask Claude: keyword flags only, no facts from filings, no case for and against")
     report.add_argument("--offline", metavar="DATE", type=date.fromisoformat, help="rebuild from files saved on this UTC date, such as 2026-12-26")
     commands.add_parser("log", help="store today's quotes and odds for every confirmed market in registry.yaml; safe to run twice")
     commands.add_parser("rebuild", help="work out past gaps for every US market in registry.yaml from public history")
@@ -83,7 +89,7 @@ def main(argv=None, home=HOME, fetch=None, clock=lambda: datetime.now(timezone.u
         return predict(home, clock)
     raw = open_raw(home, options.offline or clock().date(), options.offline is not None, fetch, clock)
     try:
-        return 0 if produce(options.market, home, raw) else 2
+        return 0 if produce(options.market, home, raw, use_claude=not options.no_llm, **claude) else 2
     except PROBLEMS as problem:
         print(problem, file=sys.stderr)
         return 2

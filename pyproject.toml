@@ -7,7 +7,7 @@ name = "cdspoly"
 version = "0.1.0"
 description = "Compares Polymarket bankruptcy and default odds with odds implied by single-name CDS trades. Read-only."
 requires-python = ">=3.12"
-dependencies = ["pyyaml>=6", "tzdata", "openpyxl>=3.1", "numpy>=2"]
+dependencies = ["pyyaml>=6", "tzdata", "openpyxl>=3.1", "numpy>=2", "edgartools>=6.8", "anthropic>=2.25,<3", "pydantic>=2.14"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "pytest-xdist>=3"]
@@ -20,4 +20,4 @@ where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests/unit"]
-pythonpath = ["tests/unit"]
+pythonpath = ["tests/unit", "tests/llm_eval"]
