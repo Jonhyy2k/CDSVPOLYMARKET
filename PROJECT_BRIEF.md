@@ -90,6 +90,7 @@ Each stage takes and returns typed objects from `types.py`, so any stage can be 
 - Bids and asks arrive in no guaranteed order. Sort them.
 - One YES plus one NO pays $1, so buying NO means hitting YES bids: NO price = 1 - YES bid.
 - Read the taker fee rate from each market. It was 0.05 for the airline markets and 0 for the AI "default before 2028" markets. Never hardcode it.
+- Holding rewards: the market field `holdingRewardsEnabled` says whether the market pays them. The rate is not in the API; it is read on every run from `https://docs.polymarket.com/concepts/positions-tokens.md`.
 - **The API end date is not always the cut-off.** Convert it from UTC to US Eastern first. The AI default markets cut off on 31 December 2027 but the API gives 31 January 2028. The registry holds the confirmed cut-off; code compares it with the rules text and the API date and flags any difference.
 - Holder and trade endpoints (`data-api.polymarket.com`) refused my requests. Version 1 was due to retire on 2 November 2026; use the `/v2` routes. Treat them as optional.
 - Portugal has ordered Polymarket blocked, so calls may fail from home. If they do, stop with a clear error. Do not add proxy or VPN logic.
@@ -198,6 +199,16 @@ Apply the same tests to YES, where the harsh case is the lowest level: 0.5 for f
 
  A verdict describes the numbers; it is not advice to trade.
 
+### Holding rewards
+
+In some markets Polymarket pays holders a yearly rate on the value of their position: shares times the middle price, sampled every hour and paid daily. It can change, cap or stop this at any time, so **the main verdict never counts it**. Where a market pays, the report adds a second verdict beside the first:
+- Reward for one share: `rate * T * m`, where `m` is today's middle price of that side. This takes the middle price as unchanged up to the cut-off, and adds no interest on rewards already paid.
+- Expected excess with rewards for NO: `(1 - P + reward) / c - G`. The same tests then give the verdict, and capacity uses `c < (1 - P + reward) / G`.
+- Rewards never turn `NO VERDICT` into a verdict: they say nothing about the odds.
+- Not counted, with the reason, if the market does not say whether it pays, if the page does not give exactly one rate, or if there is no bid or no ask.
+
+Liquidity rewards are another programme. They pay for resting orders, so they are out of scope.
+
 ## 6. How the LLM is used
 
 Default model: `claude-haiku-5-5`. Fallback: `claude-sonnet-5-6`. Both set in `config.yaml`.
@@ -235,7 +246,7 @@ Implementation:
 
 ## 8. Storage
 
-SQLite. Tables: `runs`, `markets`, `books`, `cds_trades`, `credit_estimates`, `comparisons`, `llm_calls`. Raw responses as gzipped files under `data/raw/{date}/{source}/`.
+SQLite. Tables: `runs`, `markets`, `books`, `cds_trades`, `credit_estimates`, `comparisons`, `rewards`, `llm_calls`. Raw responses as gzipped files under `data/raw/{date}/{source}/`.
 
 `cdspoly log` runs every confirmed market in the registry and stores one observation each per US day (New York date), in the table `log`. It must be safe to run twice in a day: the second run stores nothing. Reports made by hand are kept apart from the log.
 A failure in one market does not stop the others. Failures go to the table `log_failures` and to `data/log.txt`. Each row carries a method code that changes when the code or settings behind the odds change, so a break in the series can be told from a market move.
@@ -421,3 +432,15 @@ Built and measured on 27 December, after João checked the labels in `tests/llm_
 | 6 | One of the five wrong fields was a mistake in the code: from a quote with two dates it took the deadline instead of the later date, so the warning that later events can count was lost. Corrected after the measurement; the same answers then score 366 and 363 |
 | 6 | Wrong in both runs: the CoreWeave contract also pays when the board approves a bankruptcy filing, and Haiku says an announcement does not count. Most other errors were "unclear" where the rules do settle it |
 | 7 | One A4 sheet would need type too small to read, so a printed page has two. New workbook sheet `Case` |
+
+### Holding rewards (27 December 2026)
+
+Approved by João: count Polymarket's holding rewards, and show each verdict without and with them. Added before the first run of the daily log, so the log has one method from its first day.
+
+| Section | Finding |
+|---|---|
+| 4 | The rate is 5% a year since 9 December 2026, 3.25% before (Polymarket's changelog). Its help page still says 3.25%, so the documentation page is used |
+| 4 | The flag is not a default: 57 of the 1,200 most traded open events have it, among them the open events on the help page's list. 12 of the 24 registry markets have it. Southwest and American do not |
+| 5 | On 27 December, NO goes from `NO EDGE` to `ROBUST` with rewards for the default markets of Alphabet, Meta, Microsoft and SpaceX, and to `BASE ONLY` for NVIDIA and Oracle. The other verdicts stay |
+| 5 | At the old rate of 3.25% only Alphabet and Microsoft would be `ROBUST` |
+| - | João's other project, `Jonhyy2k/polymarket`, is about liquidity rewards. No code was taken from it |

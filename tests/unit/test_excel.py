@@ -6,7 +6,7 @@ import pytest
 from dtcc_rows import row
 from sec_pages import STANDARD, as_bytes, facts, flow
 from test_polymarket import listing
-from test_report import NOW, ONE_PERCENT, SLUG, SOUTHWEST, Web, quoted
+from test_report import NOW, ONE_PERCENT, PAYS, SLUG, SOUTHWEST, Web, quoted
 from test_terms import FILING
 
 from cdspoly.http import SourceUnavailable
@@ -128,3 +128,17 @@ def test_company_sheet_adds_up_spending_split_over_two_tags(workbook):
     cell = {r[0].value: r[1] for r in sheet.iter_rows(min_col=2, max_col=3) if r[0].value}
     assert cell["Capital spending, last 12 months"].value.count("+") == 1
     assert {"PaymentsForFlightEquipment", "PaymentsToAcquireOtherProductiveAssets"} <= set(texts(sheet))
+
+
+def test_the_reward_rate_is_an_input_with_its_source(workbook):
+    book = workbook(web=Web(market=PAYS))
+    rate = next(r for r in book["Inputs"].iter_rows(min_col=2, max_col=7) if r[0].value == "Holding reward rate, a year")
+    assert rate[1].value == 0.05 and rate[1].font.color.rgb == BLUE and "change or stop" in rate[5].value
+    assert any("docs.polymarket.com" in t for t in texts(book["Sources"]))
+    assert "Verdict with holding rewards" in texts(book["Summary"])
+
+
+@pytest.mark.parametrize("web, value, note", [(Web(), 0, "pays no holding rewards"), (Web(market=PAYS, rewards=None), "not known", "could not be read")])
+def test_a_rate_that_is_zero_or_not_known_says_why(workbook, web, value, note):
+    rate = next(r for r in workbook(web=web)["Inputs"].iter_rows(min_col=2, max_col=7) if r[0].value == "Holding reward rate, a year")
+    assert rate[1].value == value and note in rate[5].value

@@ -11,6 +11,8 @@ from ..types import Source
 
 GAMMA, CLOB, DATA = "https://gamma-api.polymarket.com", "https://clob.polymarket.com", "https://data-api.polymarket.com/v2"
 JSON = (b"[", b"{")
+REWARDS_PAGE = "https://docs.polymarket.com/concepts/positions-tokens.md"
+HIGHEST_REWARD = 0.20                   # a year. Above this the page was misread or has changed
 EASTERN = ZoneInfo("America/New_York")
 
 
@@ -50,6 +52,7 @@ class Market:
     version: str
     volume: float | None
     source: Source | None = None
+    holding_rewards: bool | None = None     # None: Polymarket does not say
 
 
 @dataclass(frozen=True)
@@ -65,6 +68,11 @@ class Book:
     @property
     def best_ask(self):
         return min((price for price, _ in self.asks), default=None)
+
+    @property
+    def middle(self):
+        """Middle price of YES, or None if nobody is quoting one side."""
+        return None if self.best_bid is None or self.best_ask is None else (self.best_bid + self.best_ask) / 2
 
 
 def parse_reference(text):
@@ -109,14 +117,22 @@ def _fee_rate(m):
     return float(schedule["rate"])
 
 
+def read_reward_rate(page):
+    """Yearly rate of the holding rewards in Polymarket's documentation, or None unless the section gives exactly one believable rate."""
+    section = re.search(r"^#+ Holding Rewards\s*$(.*?)(?=^#|\Z)", page, re.M | re.S)
+    rates = {float(r) / 100 for r in re.findall(r"(\d+(?:\.\d+)?)%\s+annualized", section[1])} if section else set()
+    return rates.pop() if len(rates) == 1 and 0 < max(rates) <= HIGHEST_REWARD else None
+
+
 def parse_market(m, source=None):
     tokens = dict(zip(json.loads(m["outcomes"]), json.loads(m["clobTokenIds"])))
     if set(tokens) != {"Yes", "No"}:
         raise UnsupportedMarket(f"{m['slug']} is not a Yes/No market")
     end = datetime.fromisoformat(m["endDate"].replace("Z", "+00:00")).astimezone(EASTERN).date()
+    pays = m.get("holdingRewardsEnabled")
     return Market(slug=m["slug"], question=printable(m["question"]), condition_id=m["conditionId"], rules=m["description"], api_end=end, closed=bool(m["closed"]),
                   fee_rate=_fee_rate(m), yes_token=tokens["Yes"], no_token=tokens["No"], version=m.get("version") or "unknown",
-                  volume=m.get("volumeNum"), source=source)
+                  volume=m.get("volumeNum"), source=source, holding_rewards=pays if isinstance(pays, bool) else None)
 
 
 def parse_book(body, source=None):

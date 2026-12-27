@@ -116,6 +116,7 @@ create table if not exists rebuilt (asof text, market_slug text, company text, k
 create table if not exists llm_calls (id integer primary key, key text, time text, market_slug text, task text, model text, input_tokens integer,
     output_tokens integer, cost real, stop_reason text, output text, accepted integer, problem text);
 create index if not exists llm_calls_by_key on llm_calls (key);
+create table if not exists rewards (run_id integer, side text, pays integer, rate real, reward real, excess real, capacity real, verdict text, reason text);
 create table if not exists comparisons (run_id integer, side text, cost real, limit_odds real, excess real, capacity real, verdict text, reason text);
 """
 
@@ -179,6 +180,8 @@ class History:
                 (run, method.name, method.grade, int(method is r.used), int(level == base), level, method.odds.get(level), method.spread, method.dated.isoformat(), ",".join(method.flags),
                  ids if method.name == "CDS trades" else None) for method in r.methods for level in sorted({base, *r.config.recoveries})])
             put(db, "comparisons", *[(run, s.name, s.cost, s.limit, s.excess.get((base, 1.0)), s.capacity, s.verdict.label, s.verdict.reason) for s in r.sides])
+            put(db, "rewards", *[(run, s.name, r.rewards.pays, r.rewards.rate, s.reward, *((w.excess, w.capacity, w.verdict.label, w.verdict.reason) if (w := s.with_rewards) else (None,) * 4))
+                                 for s in r.sides])
             if logged_by:
                 db.execute("update log set run_id = ? where asof = ? and market_slug = ?", (run, r.asof.isoformat(), m.slug))
         return True

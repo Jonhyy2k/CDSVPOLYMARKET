@@ -4,7 +4,7 @@ from html.parser import HTMLParser
 import pytest
 from dtcc_rows import row
 from test_polymarket import listing
-from test_report import SLUG, SOUTHWEST, Web
+from test_report import FOUR_PERCENT, PAYS, SLUG, SOUTHWEST, Web
 from test_terms import BROAD, FILING
 
 
@@ -108,3 +108,15 @@ def test_sources_link_to_the_full_address(page):
     links = [v for k, v in page().attributes if k == "href"]
     assert any(v.startswith("https://gamma-api.polymarket.com/markets?slug=") for v in links)
     assert any("DGS1" in v for v in links) and all(v.startswith("https://") for v in links)
+
+
+def test_rewards_sit_under_each_verdict_with_the_rate_and_the_warning(page):
+    text = page(web=Web(market=PAYS, trades=FOUR_PERCENT)).text
+    verdict = text.split("Verdict", 1)[1].split("How good is")[0]
+    assert verdict.index("NO EDGE") < verdict.index("with rewards") < verdict.index("ROBUST")
+    assert "5% a year" in verdict and "change or stop" in verdict
+    assert "Holding reward rate" in text.split("Sources")[-1]
+
+
+def test_a_market_without_rewards_says_so_on_the_page(page):
+    assert "This market pays no holding rewards" in page().text

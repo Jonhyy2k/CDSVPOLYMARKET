@@ -28,7 +28,7 @@ class Two(Web):
         if self.broken and self.broken in url:
             raise SourceUnavailable(f"could not be reached: {self.broken}")
         if "gamma-api" in url:
-            pages = {SLUG: listing(description=FILING), SECOND: listing(slug=SECOND, question="Will Southwest default before 2028?", description=BROAD)}
+            pages = {SLUG: listing(description=FILING, holdingRewardsEnabled=True), SECOND: listing(holdingRewardsEnabled=True, slug=SECOND, question="Will Southwest default before 2028?", description=BROAD)}
             return json.dumps([m for slug, m in pages.items() if slug in url]).encode()
         return super().__call__(url)
 
@@ -112,6 +112,13 @@ def test_shared_pages_are_fetched_once_and_the_sec_is_left_alone(log):
     log(web=web)
     assert len(web.asked) == len(set(web.asked))
     assert not any("sec.gov" in url for url in web.asked)
+
+
+def test_the_reward_rate_is_read_once_and_stored_for_each_market(log, home):
+    web = Two()
+    log(web=web)
+    assert sum("docs.polymarket.com" in url for url in web.asked) == 1
+    assert rows(home, "select pays, rate, count(*) from rewards group by 1, 2") == [(1, 0.05, 4)]
 
 
 def test_a_market_past_its_cutoff_is_finished_not_failed(log, home):

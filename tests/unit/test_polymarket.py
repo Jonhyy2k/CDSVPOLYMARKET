@@ -14,7 +14,7 @@ def listing(**changes):
             "slug": "will-southwest-airlines-file-for-bankruptcy-by-december-31-2027", "endDate": "2028-01-01T04:59:00Z", "closed": False,
             "outcomes": '["Yes", "No"]', "clobTokenIds": '["111", "222"]', "description": "This market will resolve to “Yes” if a qualifying filing occurs.",
             "feesEnabled": True, "feeSchedule": {"exponent": 1, "rate": 0.05, "takerOnly": True, "rebateRate": 0.25}, "version": "v2",
-            "volumeNum": 1000.9, **changes}
+            "volumeNum": 1000.9, "holdingRewardsEnabled": False, **changes}
 
 
 @pytest.mark.parametrize("text, reference", [
@@ -120,3 +120,36 @@ def test_an_event_with_several_markets_offers_the_open_ones():
     with pytest.raises(pm.ChooseMarket) as problem:
         pm.find_market(get, "https://polymarket.com/event/airlines")
     assert problem.value.options == (("a", "Will A file?"), ("c", "Will C file?"))
+
+
+# ---------- holding rewards ----------
+DOCS = """## Positions\n\nYes wins | \\$1.00 | +\\$0.60 per position (150%)\n\n### Holding Rewards\n
+Polymarket pays Holding Rewards at a **5% annualized rate** based on the total value of your positions in eligible markets. The rate is variable.\n
+### Example\n\nBought at 40%\n"""
+
+
+@pytest.mark.parametrize("change, pays", [({}, False), (dict(holdingRewardsEnabled=True), True), (dict(holdingRewardsEnabled=None), None), (dict(holdingRewardsEnabled="yes"), None)])
+def test_whether_a_market_pays_holding_rewards_comes_from_the_market(change, pays):
+    assert pm.parse_market(listing(**change)).holding_rewards is pays
+
+
+def test_a_market_that_does_not_say_whether_it_pays_rewards_is_unknown_not_no():
+    page = listing()
+    del page["holdingRewardsEnabled"]
+    assert pm.parse_market(page).holding_rewards is None
+
+
+@pytest.mark.parametrize("written, rate", [("**5% annualized rate**", 0.05), ("**3.25% annualized rate**", 0.0325), ("4% annualized", 0.04)])
+def test_the_reward_rate_is_read_from_polymarkets_page(written, rate):
+    assert pm.read_reward_rate(DOCS.replace("**5% annualized rate**", written)) == pytest.approx(rate)
+
+
+@pytest.mark.parametrize("page", ["", "<html>blocked</html>", DOCS.replace("5% annualized", "variable"), DOCS.replace("eligible markets.", "eligible markets, or a 7% annualized rate for some."),
+                                  DOCS.replace("### Holding Rewards", "### Savings"), DOCS.replace("5%", "55%")])
+def test_a_page_without_one_believable_rate_gives_none(page):
+    assert pm.read_reward_rate(page) is None
+
+
+@pytest.mark.parametrize("bids, asks, middle", [([(0.1, 5), (0.09, 5)], [(0.108, 5)], 0.104), ([], [(0.108, 5)], None), ([(0.1, 5)], [], None)])
+def test_the_middle_price_needs_both_sides(bids, asks, middle):
+    assert pm.Book(bids, asks).middle == (middle if middle is None else pytest.approx(middle))

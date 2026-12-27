@@ -34,3 +34,9 @@ def test_spread_at_which_the_no_edge_ends():
 
 def test_no_break_even_spread_when_no_loses_to_a_tbill_even_with_zero_default_risk():
     assert costs.break_even_spread(cost=0.97, growth=1.048, years=T, recovery=0.4) is None
+
+
+def test_holding_reward_is_paid_on_the_value_of_the_position_not_on_what_was_spent():
+    # Polymarket's own example: $20,400 at 3.25% pays $0.075697 an hour (June 2026)
+    assert costs.holding_reward(rate=0.0325, years=1 / 365 / 24, middle=20400) == pytest.approx(0.075684, abs=2e-5)
+    assert costs.holding_reward(rate=0.05, years=T, middle=0.896) == close(0.04541)

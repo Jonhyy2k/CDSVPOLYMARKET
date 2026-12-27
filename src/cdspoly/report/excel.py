@@ -12,7 +12,7 @@ from openpyxl.utils import get_column_letter as letter
 from ..model.cds import accrued
 from ..sources.edgar import FILING_DAYS
 from ..llm.contract import EVENTS, LABELS
-from .text import BY_CLAUDE, FLAGS, KINDS, SIDES, claude_sources, no_evidence, stamp
+from .text import BY_CLAUDE, FLAGS, KINDS, SIDES, claude_sources, no_evidence, rewards_note, stamp
 
 BLACK, AMBER, GREY, BLUE, GREEN, FAINT = "111111", "FFB000", "EDEDED", "0000FF", "008000", "666666"
 PCT, PCT1, BP, USD, CENTS, SHARES, DAY = "0.00%;(0.00%);-", "0.0%;(0.0%);-", '#,##0" bp"', "$#,##0;($#,##0);-", "$#,##0.00;($#,##0.00);-", "#,##0.00;(#,##0.00);-", "d mmm yyyy"
@@ -138,6 +138,9 @@ def _inputs(book, r):
     add("tbill", "1-year T-bill yield", r.tbill, "0.00%", f"FRED DGS1, {r.tbill_day:%d %b %Y}. Also the discount rate for CDS")
     add("growth", "Growth of $1 in a T-bill to the cut-off", f"=(1+C{row - 1})^C{row - 2}", "0.00000", "(1 + yield) ^ years")
     add("fee", "Polymarket taker fee rate", r.market.fee_rate, "0.00%;(0.00%);0.00%", "From this market's settings. Fee per share = rate x price x (1 - price)")
+    w = r.rewards
+    add("rewards", "Holding reward rate, a year", "not known" if w.pays is None or w.pays and w.rate is None else w.rate or 0, "0.00%;(0.00%);0.00%", rewards_note(r) if w.problem or not w.pays
+        else "Polymarket's documentation. Paid on the middle price of the shares held. Polymarket can change or stop it at any time")
     row += 1
     p.section(row, "Credit"); row += 1
     add("method", "Method used", r.used.name if r.used else "None", None, "Type another method's name from the Credit sheet to switch: " + ", ".join(m.name for m in r.methods))
@@ -274,8 +277,8 @@ def _depth(book, r, i, credit):
     sizes = i["sizes"]
     k = len(sizes)
     width = 9 + k                                               # columns in each half
-    p = Page(book, "Depth", "ORDER BOOK DEPTH", f"Every open order, {stamp(r.book.source.retrieved_at)}. Buying NO means hitting YES bids, because one YES plus one NO pays $1", (28,) + (12,) * (2 * width + 1))
-    head = 9 + k + 4                                            # header row of the level tables
+    p = Page(book, "Depth", "ORDER BOOK DEPTH", f"Every open order, {stamp(r.book.source.retrieved_at)}. Buying NO means hitting YES bids, because one YES plus one NO pays $1", (28,) + (14,) * (2 * width + 1))
+    head = 11 + k + 4                                           # header row of the level tables
     first = head + 1
     p.heads(4, ["Fees included", "NO: average cost", "NO: share filled", "YES: average cost", "YES: share filled"])
     halves = {}
@@ -309,13 +312,14 @@ def _depth(book, r, i, credit):
     at = {}
     for c, size in enumerate(sizes):
         p.formula(f"B{5 + c}", f"={size}", USD)
-    rows = {"capacity": 5 + k, "loss": 6 + k, "unsold": 7 + k}
-    for key, label in (("capacity", "Capacity: $ that still beat a T-bill"), ("loss", "Lost buying and selling back"), ("unsold", "Shares nobody would buy back")):
+    rows = {"capacity": 5 + k, "reward": 6 + k, "capacity_with": 7 + k, "loss": 8 + k, "unsold": 9 + k}
+    best, quotes = 10 + k, 11 + k
+    for key, label in (("capacity", "Capacity: $ that still beat a T-bill"), ("reward", "Holding rewards, $ a share"), ("capacity_with", "Capacity with rewards"), ("loss", "Lost buying and selling back"), ("unsold", "Shares nobody would buy back")):
         p.text(f"B{rows[key]}", label)
     for name, column in (("NO", "C"), ("YES", "E")):
         h, o = halves[name], halves["YES" if name == "NO" else "NO"]
         R = h["range"]
-        side = at[name] = {"price": f"Depth!${column}${8 + k}", "capacity": f"Depth!${column}${rows['capacity']}", "loss": f"Depth!${column}${rows['loss']}", "average": []}
+        side = at[name] = {"price": f"Depth!${column}${best}", **{key: f"Depth!${column}${rows[key]}" for key in ("capacity", "reward", "capacity_with", "loss")}, "average": []}
         for c, size in enumerate(sizes):
             ref = f"{column}{5 + c}"
             side["average"].append(f"Depth!${column}${5 + c}")
@@ -324,26 +328,32 @@ def _depth(book, r, i, credit):
                 p.formula(f"{chr(ord(column) + 1)}{5 + c}", f"=SUM({R(6 + c)})/{size}", "0%")
             else:
                 p.text(ref, "no orders"); p.text(f"{chr(ord(column) + 1)}{5 + c}", "-")
+        middle = f"(C{quotes}+E{quotes})/2"
+        p.formula(f"{column}{rows['reward']}", f'=IF({i["rewards"]}=0,0,IF(AND(ISNUMBER({i["rewards"]}),ISNUMBER(C{quotes}),ISNUMBER(E{quotes})),{i["rewards"]}*{i["years"]}*{f"(1-{middle})" if name == "NO" else middle},"-"))',
+                  "0.0000;(0.0000);-")
         if h["levels"]:
             wins = f"(1-{credit['base']})" if name == "NO" else credit["base"]
+            reward = f"{column}{rows['reward']}"
+            p.formula(f"{column}{rows['capacity_with']}", f'=IF(AND(ISNUMBER({credit["base"]}),ISNUMBER({reward})),SUMPRODUCT(({R(3)}<({wins}+{reward})/{i["growth"]})*{R(4)}),"n/a")', USD)
             p.formula(f"{column}{rows['capacity']}", f'=IF(ISNUMBER({credit["base"]}),SUMPRODUCT(({R(3)}<{wins}/{i["growth"]})*{R(4)}),"n/a")', USD)
-            p.formula(f"{column}{8 + k}", f"=MIN({R(2)})", "0.000")
+            p.formula(f"{column}{best}", f"=MIN({R(2)})", "0.000")
             back, sold = (f"SUM({o['range'](8 + k)})", f"SUM({o['range'](7 + k)})") if o["levels"] else ("0", "0")
             p.formula(f"{column}{rows['loss']}", f"=SUM({R(6 + k)})-{back}", CENTS)
             p.formula(f"{column}{rows['unsold']}", f"=SUMPRODUCT({R(6 + k)}/{R(3)})-{sold}", SHARES)
         else:
-            p.text(f"{column}{8 + k}", "none")
-            for key in rows.values():
-                p.text(f"{column}{key}", "n/a")
-    p.text(f"B{8 + k}", "Best price")
+            p.text(f"{column}{best}", "none")
+            for key in rows:
+                if key != "reward":
+                    p.text(f"{column}{rows[key]}", "n/a")
+    p.text(f"B{best}", "Best price")
     bid, ask = halves["NO"], halves["YES"]
-    p.text(f"B{9 + k}", "Best YES bid, best YES ask")
+    p.text(f"B{quotes}", "Best YES bid, best YES ask")
     for column, h, f in (("C", bid, "MAX"), ("E", ask, "MIN")):
         if h["levels"]:
-            p.formula(f"{column}{9 + k}", f"={f}({h['range'](0)})", "0.0%")
+            p.formula(f"{column}{quotes}", f"={f}({h['range'](0)})", "0.0%")
         else:
-            p.text(f"{column}{9 + k}", "none")
-    at["bid"], at["ask"] = f"Depth!$C${9 + k}", f"Depth!$E${9 + k}"
+            p.text(f"{column}{quotes}", "none")
+    at["bid"], at["ask"] = f"Depth!$C${quotes}", f"Depth!$E${quotes}"
     return at
 
 
@@ -354,10 +364,10 @@ def _edge(book, r, i, credit, depth):
     for name in ("NO", "YES"):
         p.section(row, f"Buy {name}")
         labels = ["Best price", "Cost with fee", "True odds of YES at which it only matches a T-bill", "CDS spread at that point, base recovery", "Return over a T-bill at base recovery, multiple of 1",
-                  "Harshest multiple for this side", "Verdict"]
-        price, cost, limit, spread, base, harsh, verdict = (f"C{row + 1 + k}" for k in range(len(labels)))
+                  "Harshest multiple for this side", "Verdict", "Return over a T-bill with holding rewards, base recovery", "Verdict with holding rewards"]
+        price, cost, limit, spread, base, harsh, verdict, base_with, verdict_with = (f"C{row + 1 + k}" for k in range(len(labels)))
         for k, label in enumerate(labels):
-            p.text(f"B{row + 1 + k}", label, bold=k == 6)
+            p.text(f"B{row + 1 + k}", label, bold=k in (6, 8))
         wins = lambda pd, ratio: f"(1-MIN(1,{pd}*{ratio}))" if name == "NO" else f"MIN(1,{pd}*{ratio})"
         ret = lambda pd, ratio: f'=IF(AND(ISNUMBER({pd}),ISNUMBER(${cost[0]}${cost[1:]})),{wins(pd, ratio)}/${cost[0]}${cost[1:]}-{i["growth"]},"-")'
         p.formula(price, f"={depth[name]['price']}", "0.000")
@@ -366,7 +376,7 @@ def _edge(book, r, i, credit, depth):
         p.formula(spread, f'=IF(ISNUMBER({limit}),IF(AND({limit}>0,{limit}<1),-LN(1-{limit})*(1-{i["base"]})/{i["years"]}*10000,"none"),"-")', '#,##0.0" bp"')
         p.formula(base, ret(credit["base"], 1), PCT)
         p.formula(harsh, f'={"MAX" if name == "NO" else "MIN"}({i["ratios"][0]}:{i["ratios"][-1].split("!")[1]})', "0.00")
-        head = row + 9
+        head = row + 11
         p.heads(head, ["Recovery (down), odds of YES as a multiple of default odds (across)"] + [f'="x"&FIXED({ratio},2,TRUE)' for ratio in i["ratios"]] + ["Harshest"])
         for k, (level, pd) in enumerate(zip(i["levels"], credit["odds"])):
             line = head + 1 + k
@@ -375,12 +385,17 @@ def _edge(book, r, i, credit, depth):
                 p.formula(f"{letter(3 + c)}{line}", ret(pd, ratio), PCT)
         column = letter(3 + n)
         block = f"{column}{head + 1}:{column}{head + len(i['levels'])}"
-        p.formula(verdict, f'=IF(OR({credit["grade"]}="A",{credit["grade"]}="B"),IF(ISNUMBER({base}),IF({base}<=0,"NO EDGE",IF(MIN({block})>0,"ROBUST","BASE ONLY")),"NO VERDICT"),"NO VERDICT")', bold=True)
-        at[name] = {"verdict": f"Edge!${verdict[0]}${verdict[1:]}", "base": f"Edge!${base[0]}${base[1:]}", "limit": f"Edge!${limit[0]}${limit[1:]}", "spread": f"Edge!${spread[0]}${spread[1:]}",
+        judge = lambda more: f'IF(OR({credit["grade"]}="A",{credit["grade"]}="B"),IF(ISNUMBER({base}),IF({base}{more}<=0,"NO EDGE",IF(MIN({block}){more}>0,"ROBUST","BASE ONLY")),"NO VERDICT"),"NO VERDICT")'
+        reward = depth[name]["reward"]
+        p.formula(verdict, f"={judge('')}", bold=True)
+        p.formula(base_with, f'=IF(AND(ISNUMBER({base}),ISNUMBER({reward})),{base}+{reward}/{cost},"-")', PCT)
+        p.formula(verdict_with, f'=IF(ISNUMBER({reward}),{judge(f"+{reward}/{cost}")},"not known")', bold=True)
+        at[name] = {**{key: f"Edge!${ref[0]}${ref[1:]}" for key, ref in (("verdict", verdict), ("verdict_with", verdict_with), ("base", base), ("base_with", base_with))}, "limit": f"Edge!${limit[0]}${limit[1:]}", "spread": f"Edge!${spread[0]}${spread[1:]}",
                     "grid": [[f"Edge!${letter(3 + c)}${head + 1 + k}" for c in range(n)] for k in range(len(i["levels"]))]}
         row = head + len(i["levels"]) + 3
     p.text(f"B{row}", "ROBUST: positive at every possible recovery level with the harshest multiple. BASE ONLY: positive at base recovery with a multiple of 1, but not at all levels.", size=9, line=False)
     p.text(f"B{row + 1}", "NO VERDICT: evidence below grade B, a payment whose direction is not settled, a price impossible at base recovery, or nothing for sale.", size=9, line=False)
+    p.text(f"B{row + 2}", "Holding rewards are counted up to the cut-off at today's middle price. The main verdict and the tables leave them out, because Polymarket can change or stop them at any time.", size=9, line=False)
     return at
 
 
@@ -600,6 +615,8 @@ def _sources(book, r):
     rows = [("Market, rules, fee", r.market.source.url, stamp(r.market.source.retrieved_at), "Direct from Polymarket"), ("Order book", r.book.source.url, stamp(r.book.source.retrieved_at), "Direct from Polymarket"),
             ("CDS trades", "https://pddata.dtcc.com", f"{stamp(times[0])}" if times else "-", f"{len(times)} daily files of public trade reports. Trades, not quotes"),
             ("T-bill yield", r.tbill_source.url, stamp(r.tbill_source.retrieved_at), f"FRED, value for {r.tbill_day:%d %b %Y}")]
+    if r.rewards.source:
+        rows.append(("Holding reward rate", r.rewards.source.url, stamp(r.rewards.source.retrieved_at), "Polymarket's documentation. Can change at any time"))
     for m in r.methods:
         fetched = stamp(r.index_source.retrieved_at) if m.name == "Index for its rating" else f"typed in, dated {m.dated:%d %b %Y}"
         if m.name != "CDS trades":
@@ -626,17 +643,17 @@ def _summary(book, r, i, credit, depth, edge):
         p.formula(f"C{n}", f"={ref}", PCT)
     end = 8 + len(odds)
     p.heads(8, ["Key figures", "NO", "YES"], first=6)
-    rows = [("Verdict", "verdict", edge, None), ("Return over a T-bill, base", "base", edge, PCT), ("Matches a T-bill at true odds of", "limit", edge, PCT), ("Dollars that beat a T-bill", "capacity", depth, USD), ("Lost buying and selling back", "loss", depth, CENTS)]
+    rows = [("Verdict", "verdict", edge, None), ("Return over a T-bill, base", "base", edge, PCT), ("Verdict with holding rewards", "verdict_with", edge, None), ("Return with holding rewards, base", "base_with", edge, PCT), ("Matches a T-bill at true odds of", "limit", edge, PCT), ("Dollars that beat a T-bill", "capacity", depth, USD), ("The same with holding rewards", "capacity_with", depth, USD), ("Lost buying and selling back", "loss", depth, CENTS)]
     for n, (label, key, table, fmt) in enumerate(rows, 9):
         p.text(f"F{n}", label)
         for col, side in (("G", "NO"), ("H", "YES")):
-            p.formula(f"{col}{n}", f"={table[side][key]}", fmt, bold=key == "verdict")
+            p.formula(f"{col}{n}", f"={table[side][key]}", fmt, bold=key.startswith("verdict"))
     n = max(end, 8 + len(rows)) + 2
     p.section(n, "Evidence")
     notes = [f"Method: {r.used.name}, grade {r.used.grade}. {r.used.detail}" if r.used else "No usable credit evidence"]
     limits = r.config.limits
     notes += [f"{f}: {FLAGS[f].format(recent=limits.recent_days, oldest=limits.oldest_days)}" for f in (r.used.flags if r.used else ())]
-    notes += [f"{flag}: {text}" for flag, text in r.warnings] + [f"Missing. {t}" for t in r.missing]
+    notes += [f"{flag}: {text}" for flag, text in r.warnings] + [f"Missing. {t}" for t in r.missing] + ([] if r.rewards.problem else [rewards_note(r)])
     notes += ["CDS odds include a risk premium, so they tend to overstate real-world odds. Nothing here corrects for that.", "A verdict describes the numbers. It is not advice to trade."]
     for k, note in enumerate(notes, n + 1):
         p.text(f"B{k}", note, size=9, line=False)

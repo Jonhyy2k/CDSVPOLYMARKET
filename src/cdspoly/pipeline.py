@@ -14,8 +14,10 @@ from .model.fallback import Method
 from .model.grade import Estimate, Limits, estimate, select
 from .registry import Entry
 from .settings import read_yaml
+from .http import SourceUnavailable
 from .sources import dtcc, edgar, polymarket, rates
 from .sources.polymarket import EASTERN, Book, Market, MarketError
+from .store import NotSaved
 from .terms import Terms, read_terms
 
 
@@ -46,6 +48,23 @@ class Config:
 
 
 @dataclass(frozen=True)
+class Rewards:
+    """Polymarket's holding rewards in this market."""
+    pays: bool | None               # None: Polymarket does not say
+    rate: float | None = None       # a year, on the value of the position
+    source: object = None
+    problem: str = ""               # why they cannot be counted
+
+
+@dataclass(frozen=True)
+class WithRewards:
+    """One side again, with the holding rewards counted."""
+    verdict: Verdict
+    excess: float | None            # return over a T-bill at the base odds
+    capacity: float | None
+
+
+@dataclass(frozen=True)
 class Side:
     name: str                       # "YES" or "NO"
     cost: float | None              # best price including the fee
@@ -54,7 +73,9 @@ class Side:
     round_trip: depth.RoundTrip
     capacity: float | None          # dollars that beat a T-bill at the base odds
     excess: dict                    # (recovery, ratio) -> return over a T-bill
-    verdict: Verdict
+    verdict: Verdict                # without holding rewards
+    reward: float | None            # dollars a share earns in holding rewards by the cut-off. None: not known
+    with_rewards: WithRewards | None        # None: the market pays none, or they cannot be counted
 
 
 @dataclass(frozen=True)
@@ -78,6 +99,7 @@ class Result:
     methods: list                   # every method available, best first
     company: object                 # edgar.Accounts, or None
     index_source: object            # where the rating index came from, if one was used
+    rewards: Rewards
     sides: tuple
     warnings: list                  # (flag, sentence)
     missing: list                   # sentences
@@ -232,21 +254,41 @@ def _fallbacks(manual, raw, asof, years, config):
     return methods, missing, index_source
 
 
-def _side(name, book, fee, growth, method, ratios, config):
+def _rewards(market, book, raw):
+    if not market.holding_rewards:
+        return Rewards(market.holding_rewards, problem="Polymarket's data does not say whether this market pays them" if market.holding_rewards is None else "")
+    try:
+        body, source = raw.get("polymarket", "holding_rewards.md", polymarket.REWARDS_PAGE, keep_failure=True)
+    except (SourceUnavailable, NotSaved) as problem:
+        return Rewards(True, problem=f"this market pays them, but the rate could not be read: {problem}")
+    rate = polymarket.read_reward_rate(body.decode("utf-8", "replace"))
+    problem = (f"this market pays them, but there is no single rate on {polymarket.REWARDS_PAGE}" if rate is None
+               else "this market pays them on the middle price, and there is no middle price without both a bid and an ask" if book.middle is None else "")
+    return Rewards(True, rate, source, problem)
+
+
+def _side(name, book, fee, growth, method, ratios, config, rewards, years):
     buy_from, sell_to = (depth.opposite(book.bids), depth.opposite(book.asks)) if name == "NO" else (book.asks, book.bids)
     best = min((price for price, _ in buy_from), default=None)
     cost = None if best is None else costs.share_cost(best, fee)
     wins = lambda pd, ratio: contract_odds(pd, ratio) if name == "YES" else 1 - contract_odds(pd, ratio)
     odds = method.odds if method else {}
     base = odds.get(config.base)
+    capacity = lambda reward: None if base is None else depth.capacity(buy_from, wins(base, 1.0) + reward, growth, fee)
+    verdict = lambda reward: judge(name, cost, growth, odds, ratios, config.base, method and method.grade, method is None or method.settled, reward)
+    reward = with_rewards = None
+    if not rewards.problem:
+        reward = costs.holding_reward(rewards.rate, years, book.middle if name == "YES" else 1 - book.middle) if rewards.pays else 0.0
+    if reward:
+        with_rewards = WithRewards(verdict(reward), None if base is None or cost is None else costs.excess(wins(base, 1.0) + reward, cost, growth), capacity(reward))
     return Side(
         name=name, cost=cost,
         limit=None if cost is None else costs.max_yes_odds(cost, growth) if name == "NO" else cost * growth,
         fills={usd: depth.buy(buy_from, usd, fee) for usd in config.sizes},
         round_trip=depth.round_trip(buy_from, sell_to, config.round_trip, fee),
-        capacity=None if base is None else depth.capacity(buy_from, wins(base, 1.0), growth, fee),
+        capacity=capacity(0.0),
         excess={(r, ratio): costs.excess(wins(pd, ratio), cost, growth) for r, pd in odds.items() if pd is not None and cost for ratio in ratios},
-        verdict=judge(name, cost, growth, odds, ratios, config.base, method and method.grade, method is None or method.settled))
+        verdict=verdict(0.0), reward=reward, with_rewards=with_rewards)
 
 
 def read_reports(raw, asof, days):
@@ -286,10 +328,13 @@ def run(reference, config, registry, raw, manual={}, decide=automatic, read_repo
     page = lambda f: raw.get("sec", f"8k_{f.accession}.htm", f.url, final=True, keep_failure=True)[0]
     events = reader.filings([f for f in (company and company.filings) or [] if f.watch], page)
     ratios = config.ratios[entry.kind]
-    sides = tuple(_side(name, book, market.fee_rate, growth, methods[0] if methods else None, ratios, config) for name in ("NO", "YES"))
+    rewards = _rewards(market, book, raw)
+    if rewards.problem:
+        gaps = gaps + [f"Holding rewards: {rewards.problem}"]
+    sides = tuple(_side(name, book, market.fee_rate, growth, methods[0] if methods else None, ratios, config, rewards, years) for name in ("NO", "YES"))
     result = Result(config=config, entry=entry, market=market, terms=terms, book=book, asof=asof, years=years, tbill=tbill, tbill_day=tbill_day,
                   tbill_source=tbill_source, growth=growth, trades=trades, dtcc_sources=sources, dtcc_missing=missing, dtcc_names=dtcc.found_as(reports, entry.company), estimate=est,
-                  methods=methods, company=company, index_source=index_source, sides=sides, warnings=_warnings(market, terms, entry, proposal, contract), missing=gaps + unfiled,
+                  methods=methods, company=company, index_source=index_source, rewards=rewards, sides=sides, warnings=_warnings(market, terms, entry, proposal, contract), missing=gaps + unfiled,
                   contract=contract, events=tuple(events))
     case = reader.case(facts_of(result)) if claude else None
     return replace(result, case=case, missing=result.missing + reader.missing)

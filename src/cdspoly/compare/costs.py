@@ -20,6 +20,11 @@ def excess(win_probability, cost, growth):
     return win_probability / cost - growth
 
 
+def holding_reward(rate, years, middle):
+    """Dollars a share earns in Polymarket's holding rewards, which are paid on its middle price, if that price stays where it is."""
+    return rate * years * middle
+
+
 def break_even_spread(cost, growth, years, recovery):
     """CDS spread at which the NO edge disappears. None if NO loses to a T-bill at any spread."""
     if cost * growth >= 1:

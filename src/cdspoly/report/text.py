@@ -68,8 +68,25 @@ def _methods(r):
     return ["ALL METHODS: DEFAULT ODDS BY RECOVERY. The first one is used"] + (_table(rows) if r.methods else _wrap(no_evidence(r), "  "))
 
 
+def verdict_rows(r):
+    """(side, verdict, why), each side followed by the same with holding rewards. They cannot turn weak evidence into a verdict, so then there is no second line."""
+    return [row for s in r.sides for row in ((f"Buy {s.name}", s.verdict), *([("  with rewards", s.with_rewards.verdict)] if s.with_rewards and s.verdict.label != "NO VERDICT" else []))]
+
+
+def rewards_note(r):
+    w = r.rewards
+    if w.problem:
+        return f"Holding rewards are not counted: {w.problem}."
+    if not w.pays:
+        return "This market pays no holding rewards."
+    pays = f"Polymarket pays holding rewards here: {w.rate * 100:g}% a year on the value of a position. It can change or stop them at any time."
+    if all(s.verdict.label == "NO VERDICT" for s in r.sides):
+        return f"{pays} They say nothing about the odds, so there is still no verdict."
+    return f"{pays} The lines with rewards count them up to the cut-off at today's middle price."
+
+
 def _verdict(r):
-    return ["VERDICT"] + _table([(f"Buy {s.name}", s.verdict.label, s.verdict.reason) for s in r.sides])
+    return ["VERDICT"] + _table([(name, v.label, v.reason) for name, v in verdict_rows(r)]) + _wrap(rewards_note(r), "  ")
 
 
 def _edge(r):
@@ -96,6 +113,8 @@ def _depth(r):
         fills = [s.fills[size] for s in r.sides]
         rows.append([usd(size)] + [c for f in fills for c in ("-" if f.average_cost is None else f"{f.average_cost:.4f}", f"{f.filled:.0%}")])
     rows.append(["Capacity"] + [c for s in r.sides for c in (usd(s.capacity), "")])
+    if any(s.with_rewards for s in r.sides):
+        rows.append(["Capacity with rewards"] + [c for s in r.sides for c in (usd(s.with_rewards.capacity), "")])
     back = lambda s: f"-${s.round_trip.loss:,.2f}" + (f" ({s.round_trip.unsold_shares:,.0f} shares unsold)" if s.round_trip.unsold_shares > 0.5 else "")
     rows.append([f"{usd(r.config.round_trip)} in and out"] + [c for s in r.sides for c in (back(s) if s.cost else "-", "")])
     return ["DEPTH, FEES INCLUDED [2]"] + _table(rows) + ["  Capacity: dollars that still beat a T-bill at the base CDS odds"]
@@ -215,6 +234,8 @@ def _sources(r):
     lines = ["SOURCES", f"  [1] {r.market.source.url}  {stamp(r.market.source.retrieved_at)}", f"  [2] {r.book.source.url}  {stamp(r.book.source.retrieved_at)}",
              f"  [3] https://pddata.dtcc.com public single-name CDS trades, {len(times)} daily files  {span}",
              f"  [4] {r.tbill_source.url}  {stamp(r.tbill_source.retrieved_at)}"]
+    if r.rewards.source:
+        lines += [f"  Holding reward rate: {r.rewards.source.url}  {stamp(r.rewards.source.retrieved_at)}"]
     for m in r.methods:
         if m.name == "Index for its rating":
             lines += [f"  {m.name}: {r.index_source.url}  {stamp(r.index_source.retrieved_at)}"]

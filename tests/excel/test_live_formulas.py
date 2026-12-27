@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 from books import JETBLUE_ASKS, JETBLUE_BIDS
 from dtcc_rows import row
-from test_report import CONFIG, NOW, REGISTRY, SLUG, SOUTHWEST, Web, quoted
+from test_report import CONFIG, FOUR_PERCENT, NOW, PAYS, REGISTRY, REWARD_PAGE, SLUG, SOUTHWEST, Web, quoted
 
 from cdspoly import pipeline
 from cdspoly.manual import Bond, Manual, Rating
@@ -26,23 +26,28 @@ upfront = lambda cash, **more: row(**{**SOUTHWEST, "coupon": "0.05", "upfront": 
 RATING = Rating("BB", "BB+", date(2026, 12, 20), "agency")
 STORIES = {
     "reported spreads": dict(web=Web()),
+    "rewards change the verdict": dict(web=Web(market=PAYS, trades=FOUR_PERCENT)),
+    "rewards, rate not known": dict(web=Web(market=PAYS, rewards=None)),
+    "rewards, nobody bids": dict(web=Web(market=PAYS, bids=[])),
     "upfronts settled by other trades": dict(web=Web(trades=[quoted(0.046), upfront(116668), upfront(120000, executed="2026-12-17T15:00:00Z"), upfront(90000, executed="2026-12-18T15:00:00Z")])),
     "large upfronts, 60% impossible": dict(web=Web(trades=[upfront(1000000, notional="2,000,000", executed=f"2026-12-1{d}T15:00:00Z") for d in (6, 7, 8)], bids=JETBLUE_BIDS, asks=JETBLUE_ASKS)),
     "sign not settled": dict(web=Web(trades=[upfront(116668), upfront(120000, executed="2026-12-17T15:00:00Z")])),
     "40% impossible": dict(web=Web(trades=[upfront(1780922, notional="2,000,000")])),
-    "own bond": dict(web=Web(trades=[], bids=JETBLUE_BIDS, asks=JETBLUE_ASKS), manual=Manual(RATING, Bond(0.2123, "notes", date(2026, 12, 20), "news", False))),
+    "own bond": dict(web=Web(market=PAYS, trades=[], bids=JETBLUE_BIDS, asks=JETBLUE_ASKS), manual=Manual(RATING, Bond(0.2123, "notes", date(2026, 12, 20), "news", False))),
     "rating only": dict(web=Web(trades=[]), manual=Manual(RATING)),
     "nothing at all, empty book": dict(web=Web(trades=[], bids=[], asks=[])),
 }
 EXCEL_DIED = ("0x800706BA", "0x800706BE", "0x80010108")      # it sometimes does when the computer is busy; tried once more
-CHANGED = dict(base=0.35, levels=(0.1, 0.35, 0.55), ratios=(0.4, 0.8, 1.3), sizes=(50, 750, 5000), round_trip=900, tbill=0.031, fee=0.02)
+CHANGED = dict(base=0.35, levels=(0.1, 0.35, 0.55), ratios=(0.4, 0.8, 1.3), sizes=(50, 750, 5000), round_trip=900, tbill=0.031, fee=0.02, rewards=0.08)
 
 
 class Settings(Web):
-    """The same pages with another T-bill yield and fee."""
+    """The same pages with another T-bill yield, fee and, if given, reward rate."""
 
-    def __init__(self, web, tbill, fee):
-        super().__init__(market=json.loads(json.dumps(web.market)), trades=web.trades, bids=web.bids, asks=web.asks)
+    def __init__(self, web, tbill, fee, rewards):
+        super().__init__(market=json.loads(json.dumps(web.market)), trades=web.trades, bids=web.bids, asks=web.asks, rewards=web.rewards)
+        if rewards:
+            self.market["holdingRewardsEnabled"], self.rewards = True, REWARD_PAGE.replace("5%", f"{rewards:.0%}")
         self.market["feeSchedule"]["rate"], self.tbill = fee, tbill
 
     def __call__(self, url):
@@ -51,11 +56,11 @@ class Settings(Web):
         return f"observation_date,DGS1\n2026-12-22,{self.tbill * 100}\n".encode() if "DGS1" in url else super().__call__(url)
 
 
-def run(folder, web, tbill=0.0474, fee=0.05, manual=Manual(), **changes):
+def run(folder, web, tbill=0.0474, fee=0.05, rewards=None, manual=Manual(), **changes):
     (folder / "config.yaml").write_text(CONFIG, encoding="utf-8")
     (folder / "registry.yaml").write_text(REGISTRY, encoding="utf-8")
     config = replace(pipeline.load_config(folder / "config.yaml"), **changes)
-    raw = Raw(folder / f"raw{tbill}", NOW.date(), fetch=Settings(web, tbill, fee), clock=lambda: NOW)
+    raw = Raw(folder / f"raw{tbill}", NOW.date(), fetch=Settings(web, tbill, fee, rewards), clock=lambda: NOW)
     return pipeline.run(SLUG, config, load_registry(folder / "registry.yaml"), raw, {"southwest": manual})
 
 
@@ -70,10 +75,10 @@ def recalculated(tmp_path_factory):
         r = run(place, story["web"], manual=story.get("manual", Manual()))
         cells = excel.build(r, [Past.of(r), Past.of(r)], place / "book.xlsx")
         i, c = cells["inputs"], CHANGED
-        pairs = [(i["base"], c["base"]), (i["tbill"], c["tbill"]), (i["fee"], c["fee"]), (i["round"], c["round_trip"])]
+        pairs = [(i["base"], c["base"]), (i["tbill"], c["tbill"]), (i["fee"], c["fee"]), (i["round"], c["round_trip"]), (i["rewards"], c["rewards"])]
         pairs += [*zip(i["levels"], c["levels"]), *zip(i["ratios"], c["ratios"]), *zip(i["sizes"], c["sizes"])]
         changes = [{"sheet": ref.split("!")[0], "cell": ref.split("!")[1], "value": v} for ref, v in pairs]
-        other = run(place, story["web"], tbill=c["tbill"], fee=c["fee"], manual=story.get("manual", Manual()), base=c["base"], recoveries=c["levels"], sizes=c["sizes"],
+        other = run(place, story["web"], tbill=c["tbill"], fee=c["fee"], rewards=c["rewards"], manual=story.get("manual", Manual()), base=c["base"], recoveries=c["levels"], sizes=c["sizes"],
                     round_trip=c["round_trip"], ratios={"filing": c["ratios"], "broad default": c["ratios"]})
         for label, result, change in (("as written", r, []), ("changed", other, changes)):
             expected[name, label] = (len(jobs), result, cells)
@@ -106,6 +111,11 @@ def test_excel_agrees_with_python(recalculated, story, label):
         wins = base if side.name == "YES" or base is None else 1 - base
         assert same(edge["base"], None if base is None or not side.cost else wins / side.cost - r.growth)
         assert same(edge["limit"], side.limit)
+        rewarded = side.with_rewards
+        assert same(depth["reward"], side.reward)
+        assert at(edge["verdict_with"]) == (rewarded.verdict.label if rewarded else "not known" if side.reward is None else side.verdict.label)
+        assert same(edge["base_with"], rewarded.excess if rewarded else None if side.reward is None else side.excess.get((r.config.base, 1.0)))
+        assert same(depth["capacity_with"], None if side.reward is None or not side.cost else rewarded.capacity if rewarded else side.capacity, 1e-4)
         assert same(depth["capacity"], side.capacity if side.cost else None, 1e-4)
         for k, level in enumerate(r.config.recoveries):
             for c, ratio in enumerate(r.ratios):

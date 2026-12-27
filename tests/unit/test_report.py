@@ -34,16 +34,17 @@ def quoted(spread, executed="2026-12-16T15:00:00Z", **more):
 
 
 OTHER_DAYS = as_zip([row(name="OTHER CO", underlier="XXXXXX", upfront="55000.00000")])
+REWARD_PAGE = "### Holding Rewards\n\nPolymarket pays Holding Rewards at a **5% annualized rate** based on the total value of your positions in eligible markets.\n"
 ONE_PERCENT = [quoted(0.01), quoted(0.01, "2026-12-17T15:00:00Z")]
 
 
 class Web:
     """Answers the addresses the tool asks for. DTCC publishes everything in the 18 December file; 25 December is not out yet."""
 
-    def __init__(self, market=None, trades=ONE_PERCENT, bids=SOUTHWEST_BIDS, asks=SOUTHWEST_ASKS, state="TX"):
+    def __init__(self, market=None, trades=ONE_PERCENT, bids=SOUTHWEST_BIDS, asks=SOUTHWEST_ASKS, state="TX", rewards=REWARD_PAGE):
         self.state = state                              # where the SEC says the company is incorporated
         self.market = listing(description=FILING) if market is None else market
-        self.trades, self.bids, self.asks = trades, bids, asks
+        self.trades, self.bids, self.asks, self.rewards = trades, bids, asks, rewards
 
     def __call__(self, url):
         if "gamma-api" in url:
@@ -53,6 +54,10 @@ class Web:
         if "clob" in url:
             level = lambda side: [{"price": str(p), "size": str(s)} for p, s in side]
             return json.dumps({"bids": level(self.bids[::-1]), "asks": level(self.asks[::-1])}).encode()
+        if "docs.polymarket.com" in url:
+            if self.rewards is None:
+                raise SourceUnavailable("docs.polymarket.com could not be reached")
+            return self.rewards.encode()
         if "data.sec.gov" in url:
             return as_bytes(FILINGS | {"stateOfIncorporation": self.state} if "submissions" in url else facts(**STANDARD))
         if "_htm.xml" in url:
@@ -447,3 +452,72 @@ def test_long_term_debt_alone_is_shown_as_a_part_not_as_the_debt(report, home):
     _, text, _ = report(web=lambda url: as_bytes(facts(**only)) if "companyfacts" in url else good(url))
     assert "not found" in line(text, "Debt ")
     assert "$3,734m" in line(text, "of which due later")
+
+
+# ---------- holding rewards ----------
+PAYS = listing(description=FILING, holdingRewardsEnabled=True)
+FOUR_PERCENT = [quoted(0.04), quoted(0.04, "2026-12-17T15:00:00Z")]         # 6.53% at 40% recovery, 9.64% at 60%: above the 5.20% limit
+
+
+def verdict_lines(text):
+    return text.split("\nVERDICT")[1].split("\n\n")[0].splitlines()
+
+
+def test_a_market_that_pays_rewards_shows_each_verdict_without_and_with_them(report):
+    _, text, _ = report(web=Web(market=PAYS, trades=FOUR_PERCENT))
+    no, no_with, yes, yes_with = [l.strip() for l in verdict_lines(text)[1:5]]
+    assert no.startswith("Buy NO") and "NO EDGE" in no and "-1.47%" in no
+    assert no_with.startswith("with rewards") and "ROBUST" in no_with and "+3.55%" in no_with      # 0.05 x 370/365 x 0.896 / 0.9045 = 5.02% more
+    assert yes.startswith("Buy YES") and yes_with.startswith("with rewards") and "NO EDGE" in yes_with
+
+
+def test_the_rate_its_source_and_that_it_can_stop_are_said(report):
+    _, text, _ = report(web=Web(market=PAYS))
+    note = " ".join(" ".join(verdict_lines(text)).split())
+    assert "5% a year" in note and "middle price" in note and "change or stop" in note
+    assert "2026-12-26 19:50 UTC" in line(text, "Holding reward rate: https://docs.polymarket.com/concepts/positions-tokens.md")
+
+
+def test_the_dollars_that_beat_a_tbill_are_shown_with_rewards_too(report):
+    _, text, _ = report(web=Web(market=PAYS, trades=FOUR_PERCENT))
+    assert "$0" in line(text, "Capacity")
+    # with 0.0454 a share, levels costing under (1 - 0.0653 + 0.0454) / 1.048 = 0.9352 beat a T-bill: YES bids from 0.10 down to 0.081
+    spent = sum(((1 - p) + 0.05 * p * (1 - p)) * n for p, n in SOUTHWEST_BIDS if (1 - p) + 0.05 * p * (1 - p) < 0.9352)
+    assert f"${spent:,.0f}" in line(text, "Capacity with rewards")
+
+
+def test_a_market_that_pays_none_says_so_and_asks_for_no_rate(report):
+    asked = []
+    web = Web()
+    _, text, _ = report(web=lambda url: asked.append(url) or web(url))
+    assert "This market pays no holding rewards" in text and "with rewards" not in text
+    assert not any("docs.polymarket.com" in url for url in asked)
+
+
+@pytest.mark.parametrize("web, reason", [
+    (Web(market=PAYS, rewards=None), "could not be reached"), (Web(market=PAYS, rewards="<html>moved</html>"), "no single rate"),
+    (Web(market=PAYS, bids=[]), "no middle price"), (Web(market=listing(description=FILING, holdingRewardsEnabled=None)), "does not say")])
+def test_rewards_that_cannot_be_counted_are_reported_as_missing_with_the_reason(report, web, reason):
+    code, text, _ = report(web=web)
+    assert code == 0 and "with rewards" not in text
+    assert reason in " ".join(text.split("SOURCES")[1].split())
+    assert "not counted" in " ".join(verdict_lines(text))
+
+
+def test_no_verdict_stays_no_verdict_with_rewards(report):
+    _, text, _ = report(web=Web(market=PAYS, trades=[]))
+    assert "NO VERDICT" in line(text, "Buy NO") and "ROBUST" not in text and "BASE ONLY" not in text
+
+
+def test_a_day_saved_before_rewards_were_read_can_still_be_rebuilt(report, home):
+    report(web=Web(market=PAYS, rewards=None))
+    for file in (home / "data" / "raw" / "2026-12-26" / "polymarket").glob("index.jsonl"):
+        file.write_text("".join(l for l in file.read_text(encoding="utf-8").splitlines(True) if "docs.polymarket" not in l), encoding="utf-8")
+    code, text, _ = report(SLUG, "--offline", "2026-12-26")
+    assert code == 0 and "no saved copy of https://docs.polymarket.com" in " ".join(text.split())
+
+
+def test_an_offline_rebuild_uses_the_rate_of_that_day(report):
+    report(web=Web(market=PAYS))
+    _, text, _ = report(SLUG, "--offline", "2026-12-26", web=lambda url: pytest.fail("used the network"))
+    assert "5% a year" in text

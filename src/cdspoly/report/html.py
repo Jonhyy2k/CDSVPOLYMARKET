@@ -2,7 +2,7 @@
 from html import escape as e
 
 from ..sources.edgar import FILING_DAYS
-from .text import BY_CLAUDE, FLAGS, KINDS, SIDES, bp, claude_sources, company_rows, day, no_evidence, pct, short, stamp, term_rows, unclear, usd, watched
+from .text import BY_CLAUDE, FLAGS, KINDS, SIDES, bp, claude_sources, company_rows, day, no_evidence, pct, rewards_note, short, stamp, term_rows, unclear, usd, verdict_rows, watched
 
 STYLE = """
 @page { size: A4; margin: 9mm }
@@ -107,6 +107,8 @@ def _depth(r):
     average = lambda f: "-" if f.average_cost is None else f"{f.average_cost:.4f}" + ("" if f.filled > 0.9999 else f" ({f.filled:.0%} filled)")
     rows = [[usd(size)] + [average(s.fills[size]) for s in r.sides] for size in r.config.sizes]
     rows.append(["Dollars that beat a T-bill"] + [usd(s.capacity) if s.cost else "-" for s in r.sides])
+    if any(s.with_rewards for s in r.sides):
+        rows.append(["The same with rewards"] + [usd(s.with_rewards.capacity) if s.cost else "-" for s in r.sides])
     rows.append([f"Lost on {usd(r.config.round_trip)} in and straight out"] + [f"${s.round_trip.loss:,.2f}" if s.cost else "-" for s in r.sides])
     return _table(["Order", "NO, average cost", "YES, average cost"], rows, numeric=(1, 2))
 
@@ -169,6 +171,8 @@ def _sources(r):
     times = sorted(s.retrieved_at for s in r.dtcc_sources)
     rows = [("Market and rules", r.market.source.url, stamp(r.market.source.retrieved_at)), ("Order book", r.book.source.url.split("?")[0], stamp(r.book.source.retrieved_at)),
             (f"CDS trades, {len(times)} daily files", "https://pddata.dtcc.com", stamp(times[-1]) if times else "-"), (f"T-bill, {r.tbill:.2%} on {day(r.tbill_day)}", r.tbill_source.url, stamp(r.tbill_source.retrieved_at))]
+    if r.rewards.source:
+        rows.append(("Holding reward rate", r.rewards.source.url, stamp(r.rewards.source.retrieved_at)))
     for m in r.methods:
         if m.name == "Index for its rating":
             rows.append((m.name, r.index_source.url, stamp(r.index_source.retrieved_at)))
@@ -186,7 +190,7 @@ def _sources(r):
 
 def build(r, path):
     missing = r.missing + [f"DTCC file for {day(d)}: not published when asked" for d in r.dtcc_missing]
-    verdicts = _table(["", "Verdict", "Why"], [(f"Buy {s.name}", s.verdict.label, s.verdict.reason) for s in r.sides])
+    verdicts = _table(["", "Verdict", "Why"], [(name, v.label, v.reason) for name, v in verdict_rows(r)]) + f'<p class="small">{e(rewards_note(r))}</p>'
     figures, filings = _company(r)
     body = f"""<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">

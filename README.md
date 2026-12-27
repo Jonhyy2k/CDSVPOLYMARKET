@@ -40,6 +40,7 @@ Then `.venv\Scripts\cdspoly predict` tests on those days whether the gap says wh
 ## What to expect
 
 A verdict needs credit evidence: recent CDS trades in the company, or a senior unsecured bond spread typed into `manual_inputs.yaml`. Without either, the report still shows the market, fees, depth, break-even odds and company figures, and says `NO VERDICT`.
+Some markets pay holding rewards. There the report shows each verdict twice, without and with them. Polymarket can change or stop them at any time, so the first one is the verdict.
 Companies outside the US, governments and markets that cover several companies are refused.
 
 The full specification is in `PROJECT_BRIEF.md`.

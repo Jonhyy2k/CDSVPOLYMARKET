@@ -15,8 +15,8 @@ def contract_odds(pd, ratio):
     return min(1.0, pd * ratio)
 
 
-def judge(side, cost, growth, odds, ratios, base_recovery, grade, sign_settled):
-    """odds maps each recovery level to default odds, or to None where that recovery is impossible."""
+def judge(side, cost, growth, odds, ratios, base_recovery, grade, sign_settled, reward=0.0):
+    """odds maps each recovery level to default odds, or to None where that recovery is impossible. `reward` is what a share earns while it is held, in dollars."""
     if grade is None:
         return Verdict("NO VERDICT", "there is no usable credit evidence")
     if grade not in ("A", "B"):
@@ -30,7 +30,7 @@ def judge(side, cost, growth, odds, ratios, base_recovery, grade, sign_settled):
 
     def edge(pd, ratio):
         yes = contract_odds(pd, ratio)
-        return excess(yes if side == "YES" else 1 - yes, cost, growth)
+        return excess((yes if side == "YES" else 1 - yes) + reward, cost, growth)
 
     harsh = min(ratios) if side == "YES" else max(ratios)
     base = edge(odds[base_recovery], 1.0)

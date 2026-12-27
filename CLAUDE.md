@@ -58,6 +58,7 @@ A report prints to the terminal and writes `reports/{date}/{slug}.html` and `.xl
 - `cdspoly rebuild` must never use anything a person could not have known on the day: DTCC files up to the day before, the T-bill of the day before, nothing from `manual_inputs.yaml`.
 - `data/log.txt` has one line per run of the daily log, and every failure. `tools\schedule_log.ps1` sets up the Windows task (`-Check` changes nothing). João approved it on 27 December 2026; the task is `cdspoly daily log`, at 21:30 and 23:00.
 - `run.py` writes `confirmed: true` to `registry.yaml` on João's yes. Never answer it for them: try it in a copy of the settings (`ask.main(home=...)`).
+- Holding rewards never enter the main verdict; the second verdict counts them. The rate is read from Polymarket's documentation on every run, never typed in. Its help page shows an old rate.
 - SEC data needs `SEC_CONTACT` (a name and email) in the environment or in `.env`. It goes to sec.gov only. Never print it, save it or put it in a command. Without it the report says the company figures are missing.
 - The SEC's company facts leave out a company's own tags. CoreWeave's debt is under its own, so `debt_tags` in `registry.yaml` names them and they are read from the filing.
 - In formulas, do not put a number format with a dot or comma inside `TEXT()`: João's Excel is Portuguese and reads it differently. Use `FIXED()`.

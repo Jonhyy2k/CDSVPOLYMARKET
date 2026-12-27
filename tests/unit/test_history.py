@@ -2,7 +2,9 @@ import sqlite3
 from datetime import timedelta
 
 import pytest
-from test_report import NOW, ONE_PERCENT, SLUG, Web, quoted
+from test_polymarket import listing
+from test_report import FOUR_PERCENT, NOW, ONE_PERCENT, PAYS, SLUG, Web, quoted
+from test_terms import FILING
 
 from cdspoly.store import History
 
@@ -84,3 +86,18 @@ def test_history_follows_the_base_recovery_in_the_settings(report, home):
     report()
     past, = History(home / "data" / "cdspoly.sqlite").past(SLUG, before=LATER)
     assert past.odds == pytest.approx(0.0125913, abs=1e-6)              # 1 - exp(-0.01 * 370/365 / 0.8)
+
+
+def test_the_rewards_of_a_market_and_the_verdict_with_them_are_stored(report, home):
+    report(web=Web(market=PAYS, trades=FOUR_PERCENT))
+    no, yes = rows(home, "select * from rewards order by side")
+    assert (no["side"], no["pays"], no["rate"], no["verdict"]) == ("NO", 1, 0.05, "ROBUST")
+    assert no["reward"] == pytest.approx(0.045414, abs=1e-5) and no["excess"] == pytest.approx(0.0355, abs=1e-4)
+    assert yes["verdict"] == "NO EDGE"
+    assert {r["side"]: r["verdict"] for r in rows(home, "select * from comparisons")} == {"NO": "NO EDGE", "YES": "NO EDGE"}      # the main verdict does not move
+
+
+@pytest.mark.parametrize("enabled, pays, reward", [(False, 0, 0.0), (None, None, None)])
+def test_no_rewards_and_not_known_are_stored_differently(report, home, enabled, pays, reward):
+    report(web=Web(market=listing(description=FILING, holdingRewardsEnabled=enabled)))
+    assert [(r["pays"], r["rate"], r["reward"]) for r in rows(home, "select * from rewards")] == [(pays, None, reward)] * 2

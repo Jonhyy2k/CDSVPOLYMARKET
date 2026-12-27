@@ -6,8 +6,8 @@ FILING, BROAD = (0.5, 0.7, 1.0), (1.0, 1.25, 1.5)
 G = 1.048
 
 
-def call(side="NO", cost=0.9045, odds=None, ratios=FILING, grade="B", settled=True):
-    return judge(side, cost, G, odds or {0.2: 0.0126, 0.4: 0.0168, 0.6: 0.0250}, ratios, base_recovery=0.4, grade=grade, sign_settled=settled)
+def call(side="NO", cost=0.9045, odds=None, ratios=FILING, grade="B", settled=True, **more):
+    return judge(side, cost, G, odds or {0.2: 0.0126, 0.4: 0.0168, 0.6: 0.0250}, ratios, base_recovery=0.4, grade=grade, sign_settled=settled, **more)
 
 
 def test_robust_when_no_wins_at_every_recovery_level():
@@ -60,3 +60,19 @@ def test_an_impossible_60_percent_recovery_is_left_out_of_the_test():
 
 def test_no_verdict_when_there_is_nothing_to_buy():
     assert call(cost=None).label == "NO VERDICT"
+
+
+def test_a_reward_is_added_to_what_a_share_pays():
+    odds = {0.2: 0.0494, 0.4: 0.0653, 0.6: 0.0964}          # loses to a T-bill: the limit is 0.0521
+    assert call(odds=odds).label == "NO EDGE"
+    helped = call(odds=odds, reward=0.0454)
+    assert helped.label == "ROBUST"
+    assert "+3.56%" in helped.reason                        # (1 - 0.0653 + 0.0454) / 0.9045 - 1.048
+
+
+def test_a_reward_too_small_for_every_recovery_level_is_base_only():
+    assert call(odds={0.2: 0.0494, 0.4: 0.0653, 0.6: 0.12}, reward=0.0454).label == "BASE ONLY"
+
+
+def test_a_reward_never_makes_a_verdict_out_of_weak_evidence():
+    assert call(grade="C", reward=0.5).label == "NO VERDICT"
